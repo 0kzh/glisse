@@ -29,6 +29,8 @@
   --lg-rail: rgb(0 0 0 / 0.1);
   --lg-within: rgb(0 0 0 / 0.06);
   --lg-within-active: rgb(0 0 0 / 0.11);
+  --lg-dialog-action: rgb(0 0 0 / 0.1);
+  --lg-dialog-action-active: rgb(0 0 0 / 0.17);
   --lg-on: #34c759;
   --lg-fill: #0088ff;
   --lg-ring: rgb(0 0 0 / 0.4);
@@ -107,6 +109,8 @@
   --lg-rail: rgb(255 255 255 / 0.1);
   --lg-within: rgb(255 255 255 / 0.09);
   --lg-within-active: rgb(255 255 255 / 0.17);
+  --lg-dialog-action: rgb(255 255 255 / 0.15);
+  --lg-dialog-action-active: rgb(255 255 255 / 0.24);
   --lg-on: #30d158;
   --lg-fill: #0091ff;
   --lg-ring: rgb(255 255 255 / 0.5);
@@ -158,6 +162,8 @@
     --lg-rail: rgb(255 255 255 / 0.1);
     --lg-within: rgb(255 255 255 / 0.09);
     --lg-within-active: rgb(255 255 255 / 0.17);
+    --lg-dialog-action: rgb(255 255 255 / 0.15);
+    --lg-dialog-action-active: rgb(255 255 255 / 0.24);
     --lg-on: #30d158;
     --lg-fill: #0091ff;
     --lg-ring: rgb(255 255 255 / 0.5);
@@ -1088,11 +1094,18 @@
 /* Switch */
 
 .lg-switch {
-  --lg-scale: 0.375;
+  /* Drawn 160 by 67, at the scale that makes it a whole, even 26px high (and
+     62 wide). Its thumb is drawn apart from its track (it's transformed, and
+     frosts what's behind it), and a browser sets each on the pixel grid by
+     itself: at 25.125px high, half of which is a fraction of a px, the thumb
+     came to rest as much as half a px low, more room over it than under. The
+     thumb's travel in switch.tsx is at this scale too. */
+  --lg-scale: calc(26 / 67);
   position: relative;
   flex: none;
   width: calc(160px * var(--lg-scale));
   height: calc(67px * var(--lg-scale));
+  height: round(calc(67px * var(--lg-scale)), 2px);
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -2150,6 +2163,15 @@ button.lg-sheet-handle:focus-visible {
 .lg-dialog-actions > * {
   flex: 1;
   justify-content: center;
+}
+
+/* Its buttons are of its glass (see Glass on glass), but an alert's glass is
+   clear, and that faint layer is lost over whatever shows through it: they
+   look like holes in the card. They take a fuller one, as the buttons of a
+   macOS alert are filled. A filled button keeps its own colour. */
+.lg-dialog-actions > .lg-button.lg-glass[data-within]:not([data-variant="filled"]) {
+  --lg-glass: var(--lg-dialog-action);
+  --lg-glass-active: var(--lg-dialog-action-active);
 }
 
 /* Three or more don't fit side by side: they stack, as macOS stacks them. */
@@ -3568,7 +3590,13 @@ button.lg-sheet-handle:focus-visible {
   margin: 0;
   border: 0;
   background: var(--lg-rail) center / 100% no-repeat;
-  box-shadow: inset 0 0 0 0.5px var(--lg-edge);
+  /* Empty, it frosts what's behind it as a field does, and has a field's hairline:
+     over a picture it's of the glass beside it, not a faint square. */
+  -webkit-backdrop-filter: blur(8px) saturate(var(--lg-field-saturate));
+  backdrop-filter: blur(8px) saturate(var(--lg-field-saturate));
+  box-shadow:
+    inset 0 0 0 0.5px var(--lg-edge),
+    0 0 0 0.5px var(--lg-field-outline);
   vertical-align: middle;
   appearance: none;
   -webkit-appearance: none;
@@ -3576,6 +3604,12 @@ button.lg-sheet-handle:focus-visible {
   transition:
     background-color 120ms ease,
     scale 120ms ease;
+}
+
+/* On glass they're a layer on it, as every control is (see Glass on glass). */
+.lg-glass :is(.lg-checkbox, .lg-radio input) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .lg-checkbox {
@@ -3703,6 +3737,9 @@ button.lg-sheet-handle:focus-visible {
   stroke-linejoin: round;
 }
 
+/* A pop-up button is a field, of the field's glass (see Input), as a search
+   field, a segmented control and a toolbar's groups are: beside them it's the
+   same material, not a pane of the page's. */
 .lg-select.lg-glass {
   position: relative;
   display: inline-flex;
@@ -3711,6 +3748,20 @@ button.lg-sheet-handle:focus-visible {
   border-radius: calc(var(--lg-control-size, 40px) / 2);
   color: var(--lg-foreground);
   transition: background-color 200ms ease;
+  --lg-glass: var(--lg-field-glass);
+  --lg-saturate: var(--lg-field-saturate);
+  --lg-gain: var(--lg-field-gain);
+  --lg-rim-shine: var(--lg-field-shine);
+  --lg-rim-lit: along;
+}
+
+.lg-select.lg-glass[data-rim] {
+  box-shadow:
+    inset 0 4px 10px var(--lg-field-inner),
+    0 0 0 0.5px var(--lg-field-outline),
+    1.5px 0 0 -0.5px var(--lg-field-shade),
+    -1.5px 0 0 -0.5px var(--lg-field-shade),
+    0 1px 3px var(--lg-drop);
 }
 
 .lg-select select {

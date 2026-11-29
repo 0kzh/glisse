@@ -23,8 +23,9 @@ export interface SwitchProps
   onCheckedChange?: (checked: boolean) => void;
 }
 
-// How far the thumb travels across the 60px track.
-const TRAVEL = 57.9 * 0.375;
+// How far the thumb travels across the track: 57.9 of the 160 it's drawn at, at the scale it's shown at (see
+// --lg-scale in styles.css), which makes the switch a whole 26px high and its thumb sit level in it.
+const TRAVEL = 57.9 * (26 / 67);
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 
 // Lifted, the thumb is a lens. As in Aave's switch, it shows the track drawn
