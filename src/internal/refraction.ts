@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 
-import { createLens, distance, fitBackdropLens, shapeOf, type Lens, type LensOptions, type Shape } from "./lens";
+import { asRound, createLens, distance, fitBackdropLens, shapeOf, type Lens, type LensOptions, type Shape } from "./lens";
 import { createDrawnLens, drawsLens } from "./drawn";
 import { container, svg } from "./svg";
 
@@ -48,7 +48,7 @@ type Colour = readonly [number, number, number, number];
 
 /** The rim's light, white, over its edge line, at `density` pixels to the px. */
 export function rimMap(
-  { width, height, radius }: Shape,
+  { width, height, radius, exponent = 2 }: Shape,
   shine: number,
   density: number,
   edge: Colour = [0, 0, 0, 0],
@@ -64,11 +64,12 @@ export function rimMap(
     for (let column = 0; column < columns; column++) {
       const x = ((column + 0.5) / columns) * width - halfWidth;
       const y = ((row + 0.5) / rows) * height - halfHeight;
-      const depth = -distance(x, y, halfWidth, halfHeight, corner);
+      const depth = -distance(x, y, halfWidth, halfHeight, corner, exponent);
       if (depth < -half || depth > 2 * RIM_WIDTH) continue;
       // The nearest edge's outward normal.
-      const qx = Math.abs(x) - halfWidth + corner;
-      const qy = Math.abs(y) - halfHeight + corner;
+      let qx = Math.abs(x) - halfWidth + corner;
+      let qy = Math.abs(y) - halfHeight + corner;
+      if (exponent > 2 && qx > 0 && qy > 0) [qx, qy] = asRound(qx, qy, corner, exponent);
       let nx = 0;
       let ny = 0;
       if (qx > 0 && qy > 0) {
@@ -122,7 +123,7 @@ function paintRim(element: HTMLElement): void {
   const shine = Number.isFinite(tuned) ? clamp(tuned, 0, 1) : 0.13;
   const edge = parseColour(palette, style.getPropertyValue("--lg-edge").trim() || "transparent");
   const density = Math.min(devicePixelRatio || 1, 3);
-  const key = [shape.width, shape.height, shape.radius, shine, edge, density].join("|");
+  const key = [shape.width, shape.height, shape.radius, shape.exponent, shine, edge, density].join("|");
   let url = rims.get(key);
   if (!url) {
     const { columns, rows, data } = rimMap(shape, shine, density, edge);
@@ -368,7 +369,7 @@ function profile(bezel: number, thickness: number): { samples: Float32Array; max
   return { samples, maximum };
 }
 
-function selectionMaps(width: number, height: number, radius: number) {
+function selectionMaps({ width, height, radius, exponent = 2 }: Shape) {
   const density = Math.min(devicePixelRatio || 1, 2);
   const bezel = clamp(Math.min(width, height) * 0.12, 4, 10);
   const thickness = clamp(Math.min(width, height) * 0.2, 8, 24);
@@ -386,8 +387,9 @@ function selectionMaps(width: number, height: number, radius: number) {
     for (let x = 0; x < canvas.width; x++) {
       const px = ((x + 0.5) * width) / canvas.width - width / 2;
       const py = ((y + 0.5) * height) / canvas.height - height / 2;
-      const qx = Math.abs(px) - (width / 2 - radius);
-      const qy = Math.abs(py) - (height / 2 - radius);
+      let qx = Math.abs(px) - (width / 2 - radius);
+      let qy = Math.abs(py) - (height / 2 - radius);
+      if (exponent > 2 && qx > 0 && qy > 0) [qx, qy] = asRound(qx, qy, radius, exponent);
       const ox = Math.max(qx, 0);
       const oy = Math.max(qy, 0);
       const length = Math.hypot(ox, oy);
@@ -449,12 +451,13 @@ function selectionMaps(width: number, height: number, radius: number) {
 
 // The filter only bends the rim. The rim highlight is applied in CSS, which
 // Chromium positions correctly when it repaints part of the glass.
-function selectionLens(width: number, height: number, radius: number): Selection {
-  const key = [width, height, radius].join("-");
+function selectionLens(shape: Shape): Selection {
+  const { width, height, radius, exponent } = shape;
+  const key = [width, height, radius, exponent].join("-");
   const cached = selections.get(key);
   if (cached) return cached;
 
-  const { displacement, highlight, brightHighlight, scale } = selectionMaps(width, height, radius);
+  const { displacement, highlight, brightHighlight, scale } = selectionMaps(shape);
   const id = `glisse-selection-${selections.size}`;
   const box = { x: 0, y: 0, width, height };
   const filter = svg("filter", {
@@ -495,16 +498,9 @@ function selectionLens(width: number, height: number, radius: number): Selection
 }
 
 function fitSelection(element: HTMLElement, filtered: boolean): void {
-  const width = element.offsetWidth;
-  const height = element.offsetHeight;
-  if (!width || !height) return;
-  const corner = getComputedStyle(element).borderTopLeftRadius;
-  const radius = Math.min(
-    width / 2,
-    height / 2,
-    corner.endsWith("%") ? (Math.min(width, height) * parseFloat(corner)) / 100 : parseFloat(corner),
-  );
-  const { filter, rim, brightRim } = selectionLens(width, height, radius);
+  const shape = shapeOf(element);
+  if (!shape) return;
+  const { filter, rim, brightRim } = selectionLens(shape);
   if (filtered) element.style.setProperty("--lg-filter", filter);
   element.style.setProperty("--lg-rim", rim);
   element.style.setProperty("--lg-rim-bright", brightRim);

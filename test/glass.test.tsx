@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { Button, Glass } from "../src";
+import { Button, Glass, SegmentedControl } from "../src";
 import { rimMap } from "../src/internal/refraction";
 
 const SAFARI = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
@@ -241,6 +241,85 @@ test("lights its rim as iOS does: a line at the very edge, lit from the top left
   const lit = pixel(rimMap({ width: 160, height: 56, radius: 28 }, 0.65, 3, [0, 0, 0, 0.08]), 80, 0);
   expect(lit[3]! / 255).toBeCloseTo(alpha(80, 0) + 0.08 * (1 - alpha(80, 0)), 2);
   expect(lit[0]).toBeGreaterThan(220);
+});
+
+test("lights a squircle's rim along its squarer corners, where a round rim would miss them", () => {
+  const shape = { width: 160, height: 56, radius: 28 };
+  const round = rimMap(shape, 0.65, 3);
+  const squircle = rimMap({ ...shape, exponent: 4 }, 0.65, 3);
+  const alpha = ({ columns, data }: ReturnType<typeof rimMap>, x: number, y: number) =>
+    data[(Math.floor(y * 3) * columns + Math.floor(x * 3)) * 4 + 3]! / 255;
+  // The corner's curve, x^4 + y^4 = 28^4, crosses its diagonal 4.5px in from
+  // the corner both ways, where a circle crosses 8.2px in. Just inside it:
+  const edge = 28 - 28 / 2 ** 0.25 + 0.3;
+  // Lit on the top left and bottom right, not on the others, as round corners are.
+  expect(alpha(squircle, edge, edge)).toBeGreaterThan(0.45);
+  expect(alpha(squircle, 160 - edge, 56 - edge)).toBeGreaterThan(0.45);
+  expect(alpha(squircle, 160 - edge, edge)).toBeLessThan(0.03);
+  expect(alpha(squircle, edge, 56 - edge)).toBeLessThan(0.03);
+  // The line is as thin there as along the sides: gone 2px in.
+  expect(alpha(squircle, edge + 1, edge + 1)).toBe(0);
+  // A round rim lights its own curve, further in, and nothing out here.
+  expect(alpha(round, 8.4, 8.4)).toBeGreaterThan(0.45);
+  expect(alpha(squircle, 8.4, 8.4)).toBe(0);
+  expect(alpha(round, edge, edge)).toBe(0);
+  // Along the straight of the top and bottom the two are the same.
+  for (const [x, y] of [[80, 0], [80, 0.5], [80, 55.9]] as const) expect(alpha(squircle, x, y)).toBe(alpha(round, x, y));
+});
+
+test("draws its rim and its bend for its corner-shape, and corners no squarer than round as before", () => {
+  browse(CHROME);
+  boxes = { glass: new DOMRect(0, 0, 200, 100) };
+  // As a browser computes them: one corner's radius, and its shape.
+  const glass = (shape?: string, radius = 24) => (
+    <Glass data-testid="glass" style={{ borderTopLeftRadius: radius, cornerTopLeftShape: shape } as React.CSSProperties} />
+  );
+  const { rerender } = render(glass());
+  const painted = () => vi.mocked(HTMLCanvasElement.prototype.toDataURL).mock.calls.length;
+  const round = painted();
+  // Round, as Chromium names it, and a bevel, a scoop and a notch: nothing new is drawn.
+  for (const shape of ["superellipse(1)", "round", "superellipse(0)", "superellipse(-1)", "superellipse(-infinity)"]) {
+    rerender(glass(shape));
+    expect(painted()).toBe(round);
+  }
+  // A squircle: its rim, and its lens's four maps. Named, it's the same squircle.
+  rerender(glass("superellipse(2)"));
+  expect(painted()).toBe(round + 5);
+  rerender(glass("squircle"));
+  expect(painted()).toBe(round + 5);
+  // Squarer still.
+  rerender(glass("superellipse(3)"));
+  expect(painted()).toBe(round + 10);
+
+  // A square corner is one with no radius, and with no radius no shape tells.
+  rerender(glass(undefined, 0));
+  const square = painted();
+  for (const [shape, radius] of [["superellipse(infinity)", 24], ["square", 24], ["superellipse(2)", 0]] as const) {
+    rerender(glass(shape, radius));
+    expect(painted()).toBe(square);
+  }
+});
+
+test("a segmented control's lifted lens is drawn for its corner-shape too", () => {
+  browse(CHROME);
+  const sheet = document.createElement("style");
+  document.head.append(sheet);
+  const items = [{ value: "day", label: "Day" }];
+  const painted = () => vi.mocked(HTMLCanvasElement.prototype.toDataURL).mock.calls.length;
+  // How many pictures a control whose lens has this shape draws that weren't drawn before.
+  const draws = (shape: string) => {
+    sheet.textContent = `.lg-tab-lens { border-top-left-radius: 14px; corner-top-left-shape: ${shape}; }`;
+    const before = painted();
+    render(<SegmentedControl aria-label="Range" items={items} defaultValue="day" />);
+    cleanup();
+    return painted() - before;
+  };
+  draws("round");
+  expect(draws("superellipse(1)")).toBe(0);
+  // Its bend, its rim and its brighter rim.
+  expect(draws("superellipse(2)")).toBe(3);
+  expect(draws("squircle")).toBe(0);
+  sheet.remove();
 });
 
 test("takes new settings on its next render, with no resize", () => {

@@ -110,6 +110,8 @@ export interface Shape {
   width: number;
   height: number;
   radius: number;
+  /** The exponent of its corners' curve: 2, a circle's, if left out, and more the squarer they are (see `asRound`). */
+  exponent?: number;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -117,10 +119,48 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 // erf(x) ≈ tanh(√π x)
 const erf = (x: number) => Math.tanh(1.7724538509 * x);
 
-// Signed distance to a rounded rectangle centred on the origin; negative inside.
-export function distance(x: number, y: number, halfWidth: number, halfHeight: number, radius: number): number {
-  const qx = Math.abs(x) - halfWidth + radius;
-  const qy = Math.abs(y) - halfHeight + radius;
+// CSS's corner-shape makes a box's corners squarer than round: each is a
+// superellipse, x^e + y^e = r^e from the corner's centre, where a round
+// corner's exponent e is 2 and a squircle's 4. Rather than work everything
+// out again for such a corner, a point in one is moved to where it would be
+// in a round corner of the same radius: as far in from the edge, with the
+// edge facing the same way. What's then worked out for the round corner (the
+// distance, the way in from the rim, where the light falls) holds for the
+// squarer one.
+//
+// The curve's level, r - (x^e + y^e)^(1/e), isn't how far in a point is: it
+// reads short by the length of its gradient there, 16% short across a
+// squircle's diagonal. Divided by that length it's the distance at the edge,
+// where the rim's light and line are drawn. Further in, the length is eased
+// to 1, as it is at the corner's centre, where the level is the distance
+// again. In a squircle of 8px or more that's within 0.03px of the true
+// distance across the rim's light, and within 3% of the radius anywhere.
+
+/** Where a point in a corner of the given exponent, `x` and `y` from the corner's centre and both over 0, would be in a round one. */
+export function asRound(x: number, y: number, radius: number, exponent: number): [number, number] {
+  // As shares of the greater of the two, so that no power overflows.
+  const most = Math.max(x, y);
+  const across = x / most;
+  const down = y / most;
+  const level = most * (across ** exponent + down ** exponent) ** (1 / exponent);
+  // The way the curve faces there, and the length of its level's gradient.
+  const nx = across ** (exponent - 1);
+  const ny = down ** (exponent - 1);
+  const length = Math.hypot(nx, ny);
+  const slope = length / (level / most) ** (exponent - 1);
+  const depth = radius - level;
+  // Outside the curve there's no centre to ease towards.
+  const eased = depth > 0 ? slope + ((1 - slope) * depth) / radius : slope;
+  const out = Math.max(0, radius - depth / eased);
+  return [(out * nx) / length, (out * ny) / length];
+}
+
+// Signed distance to a rounded rectangle centred on the origin; negative
+// inside. Its corners are round, or by `exponent` squarer.
+export function distance(x: number, y: number, halfWidth: number, halfHeight: number, radius: number, exponent = 2): number {
+  let qx = Math.abs(x) - halfWidth + radius;
+  let qy = Math.abs(y) - halfHeight + radius;
+  if (exponent > 2 && qx > 0 && qy > 0) [qx, qy] = asRound(qx, qy, radius, exponent);
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
 }
 
@@ -194,6 +234,7 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
   const halfWidth = shape.width / 2;
   const halfHeight = shape.height / 2;
   const radius = clamp(shape.radius, 0, Math.min(halfWidth, halfHeight));
+  const { exponent = 2 } = shape;
   const depth = depthOf(shape, options);
 
   if (options.bezel) {
@@ -201,11 +242,12 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
     // rim whose corners are at least as round as the bezel is wide.
     const round = clamp(Math.max(radius, depth), 0, Math.min(halfWidth, halfHeight));
     return (x, y, pull) => {
-      pull.edge = distance(x, y, halfWidth, halfHeight, radius);
+      pull.edge = distance(x, y, halfWidth, halfHeight, radius, exponent);
       pull.x = pull.y = pull.amount = 0;
       if (pull.edge >= 0 || depth <= 0 || -pull.edge >= depth) return;
-      const qx = Math.abs(x) - halfWidth + round;
-      const qy = Math.abs(y) - halfHeight + round;
+      let qx = Math.abs(x) - halfWidth + round;
+      let qy = Math.abs(y) - halfHeight + round;
+      if (exponent > 2 && qx > 0 && qy > 0) [qx, qy] = asRound(qx, qy, round, exponent);
       if (qx > 0 && qy > 0) {
         const length = Math.hypot(qx, qy);
         pull.x = (Math.sign(x) * qx) / length;
@@ -228,7 +270,7 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
   const reach = 0.5 * Math.min(halfWidth, halfHeight);
 
   return (x, y, pull) => {
-    pull.edge = distance(x, y, halfWidth, halfHeight, radius);
+    pull.edge = distance(x, y, halfWidth, halfHeight, radius, exponent);
     pull.x = pull.y = pull.amount = 0;
     if (pull.edge >= 0) return;
     const ax = Math.abs(x);
@@ -254,7 +296,7 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
     }
     pull.x = dx;
     pull.y = dy;
-    pull.amount = 0.5 * (1 + erf(distance(x, y, innerWidth, innerHeight, innerRadius) * ramp));
+    pull.amount = 0.5 * (1 + erf(distance(x, y, innerWidth, innerHeight, innerRadius, exponent) * ramp));
   };
 }
 
@@ -670,7 +712,27 @@ interface Fit {
   height: number;
 }
 
-/** The glass's size and corner radius, in px, or null while it has no size. */
+// CSS's names for the shapes squarer than round, as superellipse(k)'s k.
+const SQUARER: Record<string, number> = { squircle: 2, square: Infinity };
+
+// The exponent of the glass's corners, by CSS's corner-shape: 2 where they're
+// round, 4 on a squircle, and endless on a square. Shapes less square than
+// round (bevel, scoop, notch) are taken as round, as every corner is where
+// the browser doesn't know corner-shape.
+function exponentOf(style: CSSStyleDeclaration): number {
+  // Computed, a shape is a superellipse(k), whose exponent is 2^k, unless its name was kept.
+  const shape = style.getPropertyValue("corner-top-left-shape");
+  const k = /^superellipse\((.+)\)$/.exec(shape)?.[1];
+  const parameter = SQUARER[shape] ?? (k === "infinity" ? Infinity : parseFloat(k ?? ""));
+  // From 2^10 on it's as good as square.
+  return parameter >= 10 ? Infinity : parameter > 1 ? 2 ** parameter : 2;
+}
+
+/**
+ * The glass's size and corner radius, in px, and its corners' exponent (see
+ * `asRound`), or null while it has no size. The corners are all taken to be
+ * as the top left one is.
+ */
 export function shapeOf(glass: HTMLElement, style: CSSStyleDeclaration = getComputedStyle(glass)): Shape | null {
   const width = glass.offsetWidth;
   const height = glass.offsetHeight;
@@ -681,7 +743,11 @@ export function shapeOf(glass: HTMLElement, style: CSSStyleDeclaration = getComp
     height / 2,
     corner.endsWith("%") ? (Math.min(width, height) * parseFloat(corner)) / 100 : parseFloat(corner) || 0,
   );
-  return { width, height, radius };
+  const exponent = exponentOf(style);
+  // A square corner is one with no radius, as CSS draws it, and with no
+  // radius there's no corner to shape.
+  if (exponent === Infinity) return { width, height, radius: 0, exponent: 2 };
+  return { width, height, radius, exponent: radius ? exponent : 2 };
 }
 
 /** What a lens reads off its glass: how far it reaches, in px, and how far its colours split. */
@@ -707,7 +773,7 @@ function fit(glass: HTMLElement, options: LensOptions): Fit | null {
   const style = getComputedStyle(glass);
   const shape = shapeOf(glass, style);
   if (!shape) return null;
-  const { width, height, radius } = shape;
+  const { width, height, radius, exponent } = shape;
   const { reach, dispersion, page } = tuning(style, shape, options);
   const shine = options.paintsLight ? 0 : options.shine === undefined ? page : Math.sign(page) * options.shine;
   const density = Math.min(devicePixelRatio || 1, 2);
@@ -715,7 +781,7 @@ function fit(glass: HTMLElement, options: LensOptions): Fit | null {
   // the same on any page.
   const theme = page < 0 && !options.paintsLight ? LIGHT : DARK;
   const light = options.edgeWidth === undefined ? theme : { ...theme, edgeWidth: options.edgeWidth };
-  const key = [width, height, radius, density, JSON.stringify(light), JSON.stringify(options)].join("|");
+  const key = [width, height, radius, exponent, density, JSON.stringify(light), JSON.stringify(options)].join("|");
   const maps = encode(key, () => lensMap(shape, options, light, density));
   const blur = options.blur ?? 0;
   // The page's shine is negative on a light page.
