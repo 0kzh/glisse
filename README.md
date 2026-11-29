@@ -1,4 +1,4 @@
-https://github.com/user-attachments/assets/7360d9ba-9640-4ba6-ae44-bc54753de632
+https://github.com/user-attachments/assets/a970f7fb-32fb-4275-9726-012861f1c5cf
 
 [Glisse](https://glisse.kelvinzhang.ca) is a faithful implementation of Apple's Liquid Glass for the web.
 
