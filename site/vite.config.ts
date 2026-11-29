@@ -1,0 +1,29 @@
+import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
+import { Features } from "lightningcss";
+import { defineConfig } from "vite";
+
+// The site runs against the library's source, so a change to the glass shows here at once.
+export default defineConfig({
+  plugins: [
+    react(),
+    {
+      // The library adds its styles as it's imported. A build that has shaken that out as unused shows bare controls.
+      name: "styles-kept",
+      apply: "build",
+      generateBundle(_, bundle) {
+        const kept = Object.values(bundle).some((file) => file.type === "chunk" && file.code.includes(".lg-glass"));
+        if (!kept) this.error("The library's styles are missing from the build.");
+      },
+    },
+  ],
+  resolve: {
+    alias: { glisse: fileURLToPath(new URL("../src/index.ts", import.meta.url)) },
+    dedupe: ["react", "react-dom"],
+  },
+  // As the library's own build does (see tsdown.config.ts): :dir() rewritten as a list of
+  // languages isn't matched by a page set right-to-left by its dir attribute alone.
+  css: { lightningcss: { exclude: Features.DirSelector } },
+  server: { port: 5199, host: true, fs: { allow: [".."] } },
+  preview: { port: 5199 },
+});

@@ -29,6 +29,24 @@ function Settings() {
 
 See every component, with live examples and code, at [glisse.kelvinzhang.ca](https://glisse.kelvinzhang.ca).
 
+## Agent skill
+
+[`skills/glisse`](skills/glisse) teaches coding agents to use Glisse: which component to reach for, how to compose and theme them, and the mistakes to avoid. Add it to your project with:
+
+```sh
+npx skills add 0kzh/glisse
+```
+
+## Docs site
+
+The docs live in `site/`, and run against the library's source:
+
+```sh
+npm install            # the library's dependencies, which the site's type check needs too
+cd site && npm install
+npm run dev            # http://localhost:5199
+```
+
 ## License
 
 MIT

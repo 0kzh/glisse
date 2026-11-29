@@ -86,6 +86,13 @@ afterEach(() => {
 });
 
 const nextFrame = () => frames.splice(0).forEach((callback) => callback(performance.now()));
+// Pictures that have loaded by the time glass is put over them: it's drawn as it's made a lens.
+const loaded = (width: number, height: number) => {
+  vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(height);
+};
+
 const marked = () => document.querySelector<HTMLElement>("[data-glisse-backdrop]")!;
 const count = (name: string) => calls[name]?.length ?? 0;
 // The size of each paper made a texture of what's under the glass.
@@ -98,6 +105,7 @@ test("in Safari, content scrolled under the glass is bent without painting it ag
     wallpaper: new DOMRect(0, 0, 1300, 1300),
     picture: new DOMRect(0, 0, 1300, 1300),
   };
+  loaded(2600, 2600);
   render(
     <div>
       <div data-testid="wallpaper" data-glisse-backdrop>
@@ -106,11 +114,6 @@ test("in Safari, content scrolled under the glass is bent without painting it ag
       <Glass data-testid="glass" />
     </div>,
   );
-  Object.defineProperties(screen.getByTestId("picture"), {
-    complete: { value: true },
-    naturalWidth: { value: 2600 },
-    naturalHeight: { value: 2600 },
-  });
   nextFrame();
   expect(uploads()).toHaveLength(1);
   expect(count("drawArrays")).toBe(4);
@@ -140,8 +143,7 @@ test("content that changes every frame is painted only under the glass, with a m
       <Glass data-testid="glass" />
     </div>,
   );
-  nextFrame();
-  // A 30px bezel pulls from 30px in, and red a little further.
+  // It's drawn as it's made a lens, not a frame later. A 30px bezel pulls from 30px in, and red a little further.
   expect(uploads().map(([across]) => across)).toEqual([200 + 2 * Math.ceil(30 * 1.12 + 1)]);
   // A canvas is taken to have changed each frame.
   nextFrame();
@@ -150,6 +152,7 @@ test("content that changes every frame is painted only under the glass, with a m
 
 test("in Safari, glass draws its own bent rim over the marked content, and leaves the content alone", () => {
   boxes = { glass: new DOMRect(40, 40, 200, 100) };
+  loaded(800, 600);
   const { unmount } = render(
     <div>
       <div data-glisse-backdrop style={{ backgroundColor: "rgb(0, 0, 255)" }}>
@@ -160,7 +163,6 @@ test("in Safari, glass draws its own bent rim over the marked content, and leave
     </div>,
   );
   const picture = screen.getByTestId("picture") as HTMLImageElement;
-  Object.defineProperties(picture, { complete: { value: true }, naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
   const glass = screen.getByTestId("glass");
   nextFrame();
 
@@ -209,7 +211,7 @@ test("leaves out what's from another origin, and draws the rest", async () => {
   vi.resetModules();
   const { Glass } = await import("../src");
   // A canvas with the picture on it can't be read, or made a texture.
-  let picture: Element | null = null;
+  const isPicture = (media: unknown) => media instanceof HTMLImageElement;
   const barred = () => {
     throw new DOMException("The canvas has been tainted", "SecurityError");
   };
@@ -219,7 +221,7 @@ test("leaves out what's from another origin, and draws the rest", async () => {
     if ("tainted" in made) return made as never;
     let tainted = false;
     made.drawImage = (media: unknown) => {
-      tainted ||= media === picture;
+      tainted ||= isPicture(media);
       (calls.drawImage ??= []).push([media]);
     };
     made.clearRect = () => (tainted = false);
@@ -233,6 +235,7 @@ test("leaves out what's from another origin, and draws the rest", async () => {
     made.tainted = () => tainted;
     return made as never;
   });
+  loaded(800, 600);
   render(
     <div>
       <div data-glisse-backdrop>
@@ -242,12 +245,28 @@ test("leaves out what's from another origin, and draws the rest", async () => {
       <Glass data-testid="glass" />
     </div>,
   );
-  picture = screen.getByTestId("picture");
-  Object.defineProperties(picture, { complete: { value: true }, naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
   nextFrame();
   // Painted with the picture, which is then tried alone and found out, and
   // painted again without it.
-  expect(calls.drawImage!.filter(([media]) => media === picture)).toHaveLength(2);
+  expect(calls.drawImage!.filter(([media]) => isPicture(media))).toHaveLength(2);
   expect(calls.fillText).toHaveLength(2);
   expect(count("drawArrays")).toBe(4);
+});
+
+test("a marked drawing is drawn from a copy at its size on the page, without the scale that gave it that size", () => {
+  boxes = { glass: new DOMRect(40, 40, 200, 100) };
+  loaded(400, 300);
+  render(
+    <div>
+      <svg data-glisse-backdrop style={{ width: 200, height: 150, transform: "scale(2)", color: "rgb(255, 0, 0)" }}>
+        <rect width="10" height="10" />
+      </svg>
+      <Glass data-testid="glass" />
+    </div>,
+  );
+  nextFrame();
+  const [copy] = (calls.drawImage ?? []).map(([media]) => decodeURIComponent((media as HTMLImageElement).src ?? "")).filter((src) => src.includes("<svg"));
+  expect(copy).toMatch(/width="400" height="300"/);
+  expect(copy).toContain("color: rgb(255, 0, 0)");
+  expect(copy).not.toMatch(/scale|width: 200px/);
 });

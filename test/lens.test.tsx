@@ -295,7 +295,7 @@ test("a lifted tab bar lens splits its labels into colours as ink, drawn with no
     // Softened at the rim, and red bends further than blue.
     expect(filter.querySelector("feGaussianBlur")).not.toBeNull();
     const scales = [...filter.querySelectorAll("feDisplacementMap")].map((map) => Number(map.getAttribute("scale")));
-    expect(scales[0]! / scales[4]!).toBeCloseTo(1.4);
+    expect(scales[0]! / scales[4]!).toBeCloseTo(1.8);
     fireEvent.pointerUp(window, pointer);
     expect(lensed[0]!.style.filter).toBe("");
   }
@@ -318,4 +318,25 @@ test("a lens bends as far as it has lifted", () => {
   lens.destroy();
   glass.remove();
   content.remove();
+});
+
+test("the light on a lens's rim lifts with it where it's asked to, and stands at full strength where it isn't", () => {
+  browse(CHROME);
+  for (const lightLifts of [true, false]) {
+    const glass = document.createElement("div");
+    const content = document.createElement("div");
+    glass.style.setProperty("--lg-lens-shine", "1");
+    document.body.append(glass, content);
+    const lens = createLens(glass, content, { strength: 0.3, dispersion: 0, depth: 2, dome: 0, splay: 1, shine: 0.5, lightLifts });
+    lens.setActive(true);
+    const light = () => Number(filterOf(content)!.querySelector('feComposite[k3="1"][in^="glint"]')!.getAttribute("k2"));
+    expect(light()).toBeCloseTo(0.5);
+    lens.update(0.5);
+    expect(light()).toBeCloseTo(lightLifts ? 0.25 : 0.5);
+    lens.update(0);
+    expect(light()).toBeCloseTo(lightLifts ? 0 : 0.5);
+    lens.destroy();
+    glass.remove();
+    content.remove();
+  }
 });

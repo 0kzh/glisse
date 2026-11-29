@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { SegmentedControl, TabBar } from "../src";
@@ -89,4 +90,10 @@ test("held, the thumb lifts with the lens, and the tint's labels stay in line th
   });
   expect(control.hasAttribute("data-lifted")).toBe(false);
   expect(thumb.style.transform).toBe("translateX(84px) scale(1, 1)");
+});
+
+test("hands its element to a ref", () => {
+  const ref = createRef<HTMLDivElement>();
+  render(<SegmentedControl ref={ref} items={[{ value: "a", label: "A" }]} defaultValue="a" />);
+  expect(ref.current).toBe(document.querySelector(".lg-segmented"));
 });

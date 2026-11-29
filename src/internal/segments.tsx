@@ -5,21 +5,25 @@
 // and in how they look, which styles.css sets by their class.
 
 import {
+  forwardRef,
   useEffect,
-  useLayoutEffect,
+  useImperativeHandle,
   useRef,
   type CSSProperties,
   type ElementType,
+  type ForwardRefExoticComponent,
   type HTMLAttributes,
   type JSX,
   type ReactNode,
+  type RefAttributes,
 } from "react";
 
 import { useControllable } from "./controllable";
 import { cx } from "./cx";
 import { held } from "./hold";
-import { createBackdropLens, createLens, type LensOptions } from "./lens";
-import { refractsBackdrop, useRefraction } from "./refraction";
+import { useLayout } from "./layout";
+import { createBackdropLens, createLens, quiet, understudy, unseen, type LensOptions } from "./lens";
+import { kindOf, refractSelection, refractsBackdrop, rehearsing, useRefraction } from "./refraction";
 import { createSpring } from "./spring";
 
 /** One choice: a tab bar's tab, which may have an icon or a link, or a segment. */
@@ -53,6 +57,8 @@ interface Parts {
 
 interface Controller {
   setActive(index: number): void;
+  /** Draws the selection as it's held, this far lifted. */
+  hold(amount: number): void;
   destroy(): void;
 }
 
@@ -66,20 +72,24 @@ const DRAG = [2500, 94, 576, 44.2] as const;
 // Lifted, the selection is a lens over the labels, bending them at its rim
 // as iOS 26.1's tab bar lens does, measured at 3x through gradient and dot
 // icons: what's 11px in is drawn out to the rim, pulled 7px at the edge, so
-// what crosses the rim smears along it, softened, and split into colours
-// 2 to 3px apart, red furthest out. The labels are ink (see lens.ts), so
-// black and white labels split too. No dome, no splay.
+// what crosses the rim smears along it, softened, and split into colours,
+// red furthest out. The split is twice iOS's 2 to 3px, and softened as far,
+// so its colours run into each other as a rainbow that's seen at a bar's own
+// size. The labels are ink (see lens.ts), so black and white labels split
+// too. No dome, no splay. The light on its rim lifts and settles with it, as
+// iOS's does: gone by the time the lens is the selection's size again.
 // --lg-tab-bend overrides the strength, --lg-tab-dispersion the split.
 const LENS: LensOptions = {
   strength: 0.2,
   strengthProperty: "--lg-tab-bend",
-  dispersion: 2,
+  dispersion: 4,
   dispersionProperty: "--lg-tab-dispersion",
   depth: 4,
   dome: 0,
   splay: 1,
   ink: true,
-  blur: 2,
+  blur: 3,
+  lightLifts: true,
 };
 
 // A segmented control's lens bends its labels with Aave's toggle group's
@@ -92,6 +102,7 @@ const SEGMENT_LENS: LensOptions = {
   depth: 2.5,
   dome: 0,
   splay: 1,
+  lightLifts: true,
 };
 
 function attach(
@@ -99,8 +110,9 @@ function attach(
   options: LensOptions,
   bendsBackdrop: boolean,
   select: (index: number) => void,
+  ahead = true,
 ): Controller {
-  const tabs = [...bar.querySelectorAll<HTMLElement>(".lg-tab")];
+  const tabs = [...labels.querySelectorAll<HTMLElement>(".lg-tab")];
   let slot = 0;
   // The selection's size and its gap from its slot's edges, --lg-thumb-inset.
   let width = 0;
@@ -112,7 +124,7 @@ function attach(
   let active = -1;
   let shown = false;
   let settleFrame = 0;
-  let gesture: { id: number; x: number; anchor: number; moved: boolean; box: DOMRect; at: number } | null = null;
+  let gesture: { id: number; x: number; anchor: number; moved: boolean; box: DOMRect; scale: number; at: number } | null = null;
   const state = { x: 0, lift: 0 };
   // Through the lifted lens, the labels in full colour stand in for the tint,
   // refracted; at rest the tint shows the selected label.
@@ -201,12 +213,15 @@ function attach(
     shown = show;
   };
 
+  // The pointer moves in the screen's pixels and the lens in the bar's own:
+  // a zoomed or scaled bar's are larger or smaller.
   const position = (event: PointerEvent) =>
-    clamp(gesture!.anchor + event.clientX - gesture!.x, 0, slot * (tabs.length - 1));
+    clamp(gesture!.anchor + (event.clientX - gesture!.x) / gesture!.scale, 0, slot * (tabs.length - 1));
 
-  const light = (event: PointerEvent, box: DOMRect) => {
-    glass.style.setProperty("--lg-x", `${clamp(((event.clientX - box.left) / box.width) * 100, 0, 100)}%`);
-    lens.style.setProperty("--lg-x", `${clamp(((event.clientX - box.left - padding - inset - state.x) / width) * 100, 0, 100)}%`);
+  const light = (event: PointerEvent, box: DOMRect, scale: number) => {
+    const x = (event.clientX - box.left) / scale;
+    glass.style.setProperty("--lg-x", `${clamp((x / (box.width / scale)) * 100, 0, 100)}%`);
+    lens.style.setProperty("--lg-x", `${clamp(((x - padding - inset - state.x) / width) * 100, 0, 100)}%`);
   };
 
   const release = () => {
@@ -220,17 +235,21 @@ function attach(
 
   let suppressClick = false;
 
+  const fit = () => {
+    measure();
+    // On a light page the lifted lens bends the bar behind it and takes a
+    // brighter rim (data-light). Read on each hold: the page's theme can change.
+    bar.toggleAttribute("data-light", parseFloat(getComputedStyle(lens).getPropertyValue("--lg-lens-shine")) < 0);
+    backdrop?.refit();
+  };
+
   const onPointerDown = (event: PointerEvent) => {
     const tab = (event.target as Element).closest<HTMLElement>(".lg-tab");
     if (!event.isPrimary || event.button !== 0 || gesture || !tab) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     cancelAnimationFrame(settleFrame);
     settleFrame = 0;
-    measure();
-    // On a light page the lifted lens bends the bar behind it and takes a
-    // brighter rim (data-light). Read on each hold: the page's theme can change.
-    bar.toggleAttribute("data-light", parseFloat(getComputedStyle(lens).getPropertyValue("--lg-lens-shine")) < 0);
-    backdrop?.refit();
+    fit();
     const box = bar.getBoundingClientRect();
     gesture = {
       id: event.pointerId,
@@ -238,6 +257,7 @@ function attach(
       anchor: tabs.indexOf(tab) * slot,
       moved: false,
       box,
+      scale: bar.offsetWidth && box.width ? box.width / bar.offsetWidth : 1,
       at: performance.now(),
     };
     suppressClick = false;
@@ -245,7 +265,7 @@ function attach(
     bar.dataset.refracting = "";
     delete bar.dataset.hidden;
     lens.dataset.pressed = "";
-    light(event, box);
+    light(event, box, gesture.scale);
     move(gesture.anchor, true, !shown);
     shown = true;
   };
@@ -257,7 +277,7 @@ function attach(
       bar.setPointerCapture(event.pointerId);
     }
     if (gesture.moved) move(position(event), true);
-    light(event, gesture.box);
+    light(event, gesture.box, gesture.scale);
   };
 
   const onPointerEnd = (event: PointerEvent) => {
@@ -353,6 +373,8 @@ function attach(
   window.addEventListener("blur", reset);
   observer.observe(bar);
 
+  const ready = ahead ? rehearse(bar, options, bendsBackdrop, () => (gesture ? -1 : active)) : () => {};
+
   return {
     setActive(index) {
       cancelAnimationFrame(settleFrame);
@@ -360,7 +382,15 @@ function attach(
       active = index;
       settle();
     },
+    hold(amount) {
+      fit();
+      bar.dataset.lifted = bar.dataset.refracting = lens.dataset.pressed = "";
+      // Lifted, and drawn off its tab as a drag draws it.
+      x.set((active + (active ? -amount : amount) / 2) * slot, true);
+      lift.set(amount, true);
+    },
     destroy() {
+      ready();
       cancelAnimationFrame(settleFrame);
       x.stop();
       lift.stop();
@@ -380,6 +410,65 @@ function attach(
       window.removeEventListener("blur", reset);
     },
   };
+}
+
+const STEPS = 20;
+
+/**
+ * Draws a bar's first lift ahead of its first press, where it can't be seen.
+ * A browser readies what it draws a lift with on first drawing it, and a
+ * press waits while it does. So while the page is idle a copy of the bar, all
+ * but transparent and out of reach, lifts its selection once, a step each
+ * frame however long the frame takes, and is gone. Returns a function that
+ * calls it off.
+ */
+function rehearse(bar: HTMLElement, options: LensOptions, bendsBackdrop: boolean, selected: () => number): () => void {
+  let copy: HTMLElement | null = null;
+  let instance: Controller | null = null;
+  let unfit = () => {};
+  let frame = 0;
+  const end = () => {
+    cancelAnimationFrame(frame);
+    unfit();
+    instance?.destroy();
+    copy?.remove();
+    instance = copy = null;
+  };
+  const run = (done: (drew?: boolean) => void) => {
+    const index = selected();
+    if (quiet() || index < 0 || unseen(bar)) return done();
+    copy = understudy(bar);
+    const part = (selector: string) => copy!.querySelector<HTMLElement>(selector);
+    // The lens is fitted as the bar's is (see Segments), which React does there.
+    unfit = refractSelection(part(".lg-tab-lens")!, bendsBackdrop === false);
+    instance = attach(
+      {
+        bar: copy,
+        glass: part(".lg-tab-bar-glass")!,
+        thumb: part(".lg-segmented-thumb"),
+        labels: part(".lg-tab-labels")!,
+        lensed: part(".lg-tab-lensed")!,
+        lens: part(".lg-tab-lens")!,
+        tint: part(".lg-tab-tint")!,
+        row: part(".lg-tab-row")!,
+      },
+      options,
+      bendsBackdrop,
+      () => {},
+      false,
+    );
+    instance.setActive(index);
+    let step = 0;
+    frame = requestAnimationFrame(function next() {
+      if (step === STEPS) {
+        end();
+        return done(true);
+      }
+      instance!.hold(++step / STEPS);
+      frame = requestAnimationFrame(next);
+    });
+  };
+  return rehearsing(run, end, () => kindOf(bar, bar.querySelector(".lg-tab-lens") ?? bar), bar);
 }
 
 // A tab's content: its label, under its icon if it has one. A label alone is
@@ -402,7 +491,11 @@ function content(item: SegmentItem): ReactNode {
  * lens while held: a tab bar's, over glass, or a segmented control's, a thumb
  * on a track. Only TabBar and SegmentedControl use it.
  */
-export function Segments({
+export const Segments: ForwardRefExoticComponent<SegmentsProps & RefAttributes<HTMLDivElement>> = /* @__PURE__ */ forwardRef<
+  HTMLDivElement,
+  SegmentsProps
+>(function Segments(
+  {
   kind,
   items,
   value: valueProp,
@@ -412,9 +505,12 @@ export function Segments({
   className,
   style,
   ...props
-}: SegmentsProps): JSX.Element {
+},
+  forwardedRef,
+) {
   const segmented = kind === "segmented";
   const barRef = useRef<HTMLDivElement>(null);
+  useImperativeHandle(forwardedRef, () => barRef.current!);
   const glassRef = useRef<HTMLSpanElement>(null);
   const thumbRef = useRef<HTMLSpanElement>(null);
   const labelsRef = useRef<HTMLSpanElement>(null);
@@ -468,7 +564,7 @@ export function Segments({
     };
   }, [signature, segmented]);
 
-  useLayoutEffect(() => {
+  useLayout(() => {
     controller.current?.setActive(selected);
   }, [selected]);
 
@@ -528,7 +624,9 @@ export function Segments({
           ))}
         </span>
       </span>
-      <span ref={lensRef} className="lg-glass lg-tab-lens" aria-hidden />
+      <span ref={lensRef} className="lg-glass lg-tab-lens" aria-hidden>
+        <span className="lg-tab-rim" />
+      </span>
     </div>
   );
-}
+});

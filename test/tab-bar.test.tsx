@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { forwardRef, type AnchorHTMLAttributes } from "react";
+import { createRef, forwardRef, type AnchorHTMLAttributes } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { TabBar } from "../src";
@@ -71,6 +71,18 @@ test("selects where a drag leaves the lens, even released off the bar", () => {
   fireEvent.pointerUp(bar, { ...pointer, clientX: 400, clientY: 320 });
   expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
   expect(screen.getByRole("tab", { name: "Month" }).getAttribute("aria-selected")).toBe("true");
+});
+
+test("a zoomed bar's lens keeps under the pointer", () => {
+  const { bar, day, pointer, onValueChange } = touchTabs();
+  // Twice the size on screen: each tab is 168px of the pointer's travel, and 84px of the bar's own.
+  vi.spyOn(bar, "offsetWidth", "get").mockReturnValue(130);
+  vi.spyOn(bar, "clientWidth", "get").mockReturnValue(130);
+  fireEvent.pointerDown(day, pointer);
+  fireEvent.pointerMove(day, { ...pointer, clientX: 80 });
+  fireEvent.pointerMove(bar, { ...pointer, clientX: 150 });
+  fireEvent.pointerUp(bar, { ...pointer, clientX: 150 });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith("week");
 });
 
 test("follows a mouse that leaves the bar before the drag starts", () => {
@@ -314,4 +326,89 @@ test("keeps the plain layout when no tab has an icon", () => {
   render(<TabBar aria-label="Range" items={items} defaultValue="day" />);
   expect(screen.getByRole("tablist").hasAttribute("data-icons")).toBe(false);
   expect(screen.getByRole("tab", { name: "Day" }).querySelector(".lg-tab-icon")).toBeNull();
+});
+
+test("its first lift is drawn ahead on a copy, out of sight and out of reach, and the bar is left alone", async () => {
+  vi.useFakeTimers();
+  render(<TabBar id="range" aria-label="Range" items={items} defaultValue="week" />);
+  const bar = screen.getByRole("tablist", { name: "Range" });
+  const before = bar.outerHTML;
+
+  // Once the page has been left alone a moment: an earlier test may just have pressed it.
+  for (let i = 0; i < 60 && !bar.querySelector(".lg-tab-bar"); i++) await act(() => vi.advanceTimersByTimeAsync(20));
+  const copy = bar.lastElementChild as HTMLElement;
+  expect(copy.className).toBe(bar.className);
+  expect(copy.inert).toBe(true);
+  expect(copy.matches("[role]") || copy.querySelector("[role]")).toBeFalsy();
+  expect(copy.getAttribute("aria-hidden")).toBe("true");
+  expect(copy.hasAttribute("id")).toBe(false);
+  expect(copy.style.position).toBe("absolute");
+  expect(copy.style.opacity).toBe("0.01");
+  expect(copy.style.pointerEvents).toBe("none");
+  expect(screen.getAllByRole("tab")).toHaveLength(3);
+
+  // Lifted a step further each frame: the copy, not the bar.
+  await act(() => vi.advanceTimersToNextTimerAsync());
+  await act(() => vi.advanceTimersToNextTimerAsync());
+  expect(copy.hasAttribute("data-lifted")).toBe(true);
+  expect(parseFloat(copy.querySelector<HTMLElement>(".lg-tab-lens")!.style.getPropertyValue("--lg-lift"))).toBeGreaterThan(0);
+  expect(bar.hasAttribute("data-lifted")).toBe(false);
+  expect(bar.querySelector(".lg-tab-lens")!.hasAttribute("data-pressed")).toBe(false);
+
+  await act(() => vi.runAllTimersAsync());
+  expect(copy.isConnected).toBe(false);
+  expect(bar.outerHTML).toBe(before);
+  expect(screen.getByRole("tab", { name: "Week" }).getAttribute("aria-selected")).toBe("true");
+  vi.useRealTimers();
+});
+
+test("its first lift is drawn ahead again when what's behind the bar is swapped", async () => {
+  vi.useFakeTimers();
+  const { container } = render(
+    <div>
+      <img data-glisse-backdrop="" alt="" />
+      <TabBar aria-label="Range" items={items} defaultValue="day" />
+    </div>,
+  );
+  const bars = () => document.querySelectorAll(".lg-tab-bar").length;
+  await act(() => vi.runAllTimersAsync());
+  expect(bars()).toBe(1);
+
+  const next = document.createElement("img");
+  next.setAttribute("data-glisse-backdrop", "");
+  container.querySelector("img")!.replaceWith(next);
+  await act(() => vi.advanceTimersByTimeAsync(450));
+  expect(bars()).toBe(2);
+  await act(() => vi.runAllTimersAsync());
+  expect(bars()).toBe(1);
+
+  // And when the page's theme changes.
+  document.documentElement.setAttribute("data-theme", "light");
+  await act(() => vi.advanceTimersByTimeAsync(700));
+  expect(bars()).toBe(2);
+  await act(() => vi.runAllTimersAsync());
+  expect(bars()).toBe(1);
+  document.documentElement.removeAttribute("data-theme");
+  vi.useRealTimers();
+});
+
+test("the copy goes with the bar, and isn't made for someone who's asked for less to move", async () => {
+  vi.useFakeTimers();
+  const { unmount, container } = render(<TabBar aria-label="Range" items={items} defaultValue="day" />);
+  for (let i = 0; i < 60 && !container.querySelector(".lg-tab-bar .lg-tab-bar"); i++) await act(() => vi.advanceTimersByTimeAsync(20));
+  expect(container.querySelectorAll(".lg-tab-bar")).toHaveLength(2);
+  unmount();
+  expect(document.querySelector(".lg-tab-bar")).toBeNull();
+
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  render(<TabBar aria-label="Range" items={items} defaultValue="day" />);
+  await act(() => vi.runAllTimersAsync());
+  expect(document.querySelectorAll(".lg-tab-bar")).toHaveLength(1);
+  vi.useRealTimers();
+});
+
+test("hands its element to a ref", () => {
+  const ref = createRef<HTMLDivElement>();
+  render(<TabBar ref={ref} items={[{ value: "a", label: "A" }]} defaultValue="a" />);
+  expect(ref.current).toBe(document.querySelector(".lg-tab-bar"));
 });
