@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { transform } from "lightningcss";
+import { Features, transform } from "lightningcss";
 import { defineConfig, type UserConfig } from "tsdown";
 
 // Bundles `./styles.css?inline` as a minified string, as Vite does, so the
@@ -16,7 +16,10 @@ const inlineCss = {
     if (!id.endsWith(".css?inline")) return;
     const file = id.slice(0, -"?inline".length);
     // Naming the browsers keeps -webkit-backdrop-filter, which Safari needed until 18.
-    const { code } = transform({ filename: file, code: readFileSync(file), minify: true, targets });
+    // :dir() is kept as written: for Chrome before 120 it would be rewritten as a list of
+    // languages, which a page set right-to-left by its dir attribute alone doesn't match.
+    // The stylesheet gives those browsers the dir attribute instead, under @supports.
+    const { code } = transform({ filename: file, code: readFileSync(file), minify: true, targets, exclude: Features.DirSelector });
     return `export default ${JSON.stringify(code.toString())};`;
   },
 };

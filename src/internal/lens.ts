@@ -1,3 +1,4 @@
+import { springing, within } from "./spring";
 import { container, svg } from "./svg";
 
 // A lens is glass over content of its own, like a switch's thumb over its
@@ -75,6 +76,22 @@ export interface LensOptions {
   ink?: boolean;
   /** Softens what the rim bends, as iOS's tab bar lens does, by a Gaussian blur of this deviation in px. */
   blur?: number;
+  /**
+   * Bends as light does through a rounded bezel `depth` wide, at most
+   * `maxDepth` px: straight in from the rim, most at the very edge, by
+   * Snell's law over a squircle's slope
+   * (https://kube.io/blog/liquid-glass-css-svg/). The strength is then a
+   * share of the bezel's width, and `dome` and `splay` aren't used.
+   */
+  bezel?: boolean;
+  /** The most `depth` comes to, in px, when it's a share of the lens. */
+  maxDepth?: number;
+  /**
+   * Whether the light on the rim comes and goes with how far the lens bends
+   * (its `amount`), as a lens that lifts off glass and settles back into it,
+   * rather than standing at full strength for as long as the lens is on.
+   */
+  lightLifts?: boolean;
 }
 
 /** The page ink lies on, which its fringes are made up for: see `graph`. */
@@ -138,6 +155,120 @@ const slope = (x: number, { radius, scale }: Arc) => {
   return (inside / Math.sqrt(radius * radius - inside * inside)) * scale;
 };
 
+// How far a rounded bezel bends, from 1 at its edge to 0 where it meets the
+// flat of the glass, `t` being how far in that is: a ray straight down
+// through a squircle's surface, bent by glass of index 1.5, lands further in
+// by the tangent of how far it turned, times the glass under it.
+const BEZEL = (() => {
+  const samples = new Float32Array(256);
+  let most = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = Math.max(0.004, i / (samples.length - 1));
+    const surface = (1 - (1 - t) ** 4) ** 0.25;
+    const incident = Math.atan((1 - t) ** 3 / surface ** 3);
+    const refracted = Math.asin(Math.sin(incident) / 1.5);
+    samples[i] = Math.tan(incident - refracted) * (0.6 + surface);
+    most = Math.max(most, samples[i]!);
+  }
+  return samples.map((sample) => sample / most);
+})();
+
+function bezel(t: number): number {
+  const at = clamp(t, 0, 1) * (BEZEL.length - 1);
+  const lower = Math.floor(at);
+  const a = BEZEL[lower]!;
+  return a + (BEZEL[Math.min(lower + 1, BEZEL.length - 1)]! - a) * (at - lower);
+}
+
+/** The width of the band that bends, in px. */
+export function depthOf({ width, height }: Shape, options: LensOptions): number {
+  const depth = options.depth * (options.relative ? Math.min(width, height) : 1);
+  return options.maxDepth === undefined ? depth : Math.min(depth, options.maxDepth);
+}
+
+/** How a lens pulls at a point: where to (each from -1 to 1), and how much of that, from 0 to 1. */
+interface Pull {
+  /** Distance outside the lens's edge; negative inside. */
+  edge: number;
+  x: number;
+  y: number;
+  amount: number;
+}
+
+// A lens's pull at each point from its centre. Outside the lens, `edge` is
+// all that's set.
+function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull: Pull) => void {
+  const halfWidth = shape.width / 2;
+  const halfHeight = shape.height / 2;
+  const radius = clamp(shape.radius, 0, Math.min(halfWidth, halfHeight));
+  const depth = depthOf(shape, options);
+
+  if (options.bezel) {
+    // The way in from the rim, turned smoothly round each corner: that of a
+    // rim whose corners are at least as round as the bezel is wide.
+    const round = clamp(Math.max(radius, depth), 0, Math.min(halfWidth, halfHeight));
+    return (x, y, pull) => {
+      pull.edge = distance(x, y, halfWidth, halfHeight, radius);
+      pull.x = pull.y = pull.amount = 0;
+      if (pull.edge >= 0 || depth <= 0 || -pull.edge >= depth) return;
+      const qx = Math.abs(x) - halfWidth + round;
+      const qy = Math.abs(y) - halfHeight + round;
+      if (qx > 0 && qy > 0) {
+        const length = Math.hypot(qx, qy);
+        pull.x = (Math.sign(x) * qx) / length;
+        pull.y = (Math.sign(y) * qy) / length;
+      } else if (qx > qy) pull.x = Math.sign(x);
+      else pull.y = Math.sign(y);
+      pull.amount = bezel(-pull.edge / depth);
+    };
+  }
+
+  const dome = options.dome * (options.relative ? Math.min(shape.width, shape.height) : 1);
+  const { splay } = options;
+  const innerWidth = Math.max(0, halfWidth - depth);
+  const innerHeight = Math.max(0, halfHeight - depth);
+  const innerRadius = clamp(radius, 0, Math.min(innerWidth, innerHeight));
+  const ramp = depth > 0 ? 1 / (depth * Math.SQRT2) : 1e6;
+  const sag = Math.max(0.01, Math.min(dome, Math.min(halfWidth, halfHeight) - 1));
+  const across = dome > 0 ? arc(sag, halfWidth) : null;
+  const down = dome > 0 ? arc(sag, halfHeight) : null;
+  const reach = 0.5 * Math.min(halfWidth, halfHeight);
+
+  return (x, y, pull) => {
+    pull.edge = distance(x, y, halfWidth, halfHeight, radius);
+    pull.x = pull.y = pull.amount = 0;
+    if (pull.edge >= 0) return;
+    const ax = Math.abs(x);
+    const ay = Math.abs(y);
+    let dx = across ? Math.sign(x) * slope(ax, across) : clamp(x / halfWidth, -1, 1);
+    let dy = down ? Math.sign(y) * slope(ay, down) : clamp(y / halfHeight, -1, 1);
+
+    // Near the top and bottom the pull turns towards straight down and up,
+    // near the sides towards straight across, keeping its strength.
+    if (splay < 1 && reach > 0) {
+      const keepX = Math.max(0, 1 - (halfHeight - ay) / reach) * (1 - splay);
+      const keepY = Math.max(0, 1 - (halfWidth - ax) / reach) * (1 - splay);
+      if (keepX > 0.001 || keepY > 0.001) {
+        const before = Math.hypot(dx, dy);
+        dx *= 1 - keepX;
+        dy *= 1 - keepY;
+        const after = Math.hypot(dx, dy);
+        if (after > 0.001) {
+          dx *= before / after;
+          dy *= before / after;
+        }
+      }
+    }
+    pull.x = dx;
+    pull.y = dy;
+    pull.amount = 0.5 * (1 + erf(distance(x, y, innerWidth, innerHeight, innerRadius) * ramp));
+  };
+}
+
+// Fully in once the pull reaches about a twentieth of its strength, and
+// smoothed over the last pixel at the edge.
+const bends = ({ edge, amount }: Pull) => Math.min(1, amount * 20, -edge);
+
 /** A lens's map, sized in device pixels. */
 export interface LensMap {
   columns: number;
@@ -155,17 +286,17 @@ export interface LensMap {
 /**
  * Draws a lens's map, after Aave's: within a band about `depth` wide around
  * the rim, each point shows content from further in, by the slope of a
- * shallow dome there, and the rest is left as it is. The light is a glow
- * along the light's axis and a thin lit edge. Its alpha fades out where the
- * bend does, so the middle shows the content exactly: a displacement map
- * can't hold "none" exactly in a byte, and WebKit, which stretches the map
- * across a long box, would otherwise shift the middle by a pixel.
+ * shallow dome there (or as a bezel bends, see `LensOptions.bezel`), and the
+ * rest is left as it is. The light is a glow along the light's axis and a
+ * thin lit edge. Its alpha fades out where the bend does, so the middle
+ * shows the content exactly: a displacement map can't hold "none" exactly in
+ * a byte, and WebKit, which stretches the map across a long box, would
+ * otherwise shift the middle by a pixel.
  */
 export function lensMap(shape: Shape, options: LensOptions, light: Light, density: number): LensMap {
   const { width, height } = shape;
   const halfWidth = width / 2;
   const halfHeight = height / 2;
-  const radius = clamp(shape.radius, 0, Math.min(halfWidth, halfHeight));
   const columns = Math.max(1, Math.round(width * density));
   const rows = Math.max(1, Math.round(height * density));
   const pullAcross = new Uint8ClampedArray(columns * rows * 4);
@@ -177,18 +308,8 @@ export function lensMap(shape: Shape, options: LensOptions, light: Light, densit
     data[i + 3] = alpha;
   };
 
-  const share = options.relative ? Math.min(width, height) : 1;
-  const depth = options.depth * share;
-  const dome = options.dome * share;
-  const { splay } = options;
-  const innerWidth = Math.max(0, halfWidth - depth);
-  const innerHeight = Math.max(0, halfHeight - depth);
-  const innerRadius = clamp(radius, 0, Math.min(innerWidth, innerHeight));
-  const ramp = depth > 0 ? 1 / (depth * Math.SQRT2) : 1e6;
-  const sag = Math.max(0.01, Math.min(dome, Math.min(halfWidth, halfHeight) - 1));
-  const across = dome > 0 ? arc(sag, halfWidth) : null;
-  const down = dome > 0 ? arc(sag, halfHeight) : null;
-  const reach = 0.5 * Math.min(halfWidth, halfHeight);
+  const pullAt = puller(shape, options);
+  const pull: Pull = { edge: 0, x: 0, y: 0, amount: 0 };
   const cos = Math.cos((light.angle * Math.PI) / 180);
   const sin = Math.sin((light.angle * Math.PI) / 180);
   const glowStart = (1 - light.spread) * Math.SQRT2;
@@ -199,56 +320,59 @@ export function lensMap(shape: Shape, options: LensOptions, light: Light, densit
       const i = (row * columns + column) * 4;
       const x = ((column + 0.5) / columns) * width - halfWidth;
       const y = ((row + 0.5) / rows) * height - halfHeight;
-      const edge = distance(x, y, halfWidth, halfHeight, radius);
+      pullAt(x, y, pull);
+      const { edge, amount: falloff } = pull;
       // Smoothed over the last pixel at the edge.
       const inside = Math.round(255 * clamp(-edge, 0, 1));
-      grey(shapeMask, i, 0, inside);
       if (edge >= 0) {
+        grey(shapeMask, i, 0, inside);
         grey(pullAcross, i, 128);
         grey(pullDown, i, 128);
         grey(caught, i, 128, 0);
         continue;
       }
 
-      const ax = Math.abs(x);
-      const ay = Math.abs(y);
-      let dx = across ? Math.sign(x) * slope(ax, across) : clamp(x / halfWidth, -1, 1);
-      let dy = down ? Math.sign(y) * slope(ay, down) : clamp(y / halfHeight, -1, 1);
-
-      // Near the top and bottom the pull turns towards straight down and up,
-      // near the sides towards straight across, keeping its strength.
-      if (splay < 1 && reach > 0) {
-        const keepX = Math.max(0, 1 - (halfHeight - ay) / reach) * (1 - splay);
-        const keepY = Math.max(0, 1 - (halfWidth - ax) / reach) * (1 - splay);
-        if (keepX > 0.001 || keepY > 0.001) {
-          const before = Math.hypot(dx, dy);
-          dx *= 1 - keepX;
-          dy *= 1 - keepY;
-          const after = Math.hypot(dx, dy);
-          if (after > 0.001) {
-            dx *= before / after;
-            dy *= before / after;
-          }
-        }
-      }
-
-      const falloff = 0.5 * (1 + erf(distance(x, y, innerWidth, innerHeight, innerRadius) * ramp));
       grey(shapeMask, i, Math.round(255 * falloff), inside);
-      grey(pullAcross, i, Math.round((0.5 - 0.5 * dx * falloff) * 255));
-      grey(pullDown, i, Math.round((0.5 - 0.5 * dy * falloff) * 255));
+      grey(pullAcross, i, Math.round((0.5 - 0.5 * pull.x * falloff) * 255));
+      grey(pullDown, i, Math.round((0.5 - 0.5 * pull.y * falloff) * 255));
 
       const facing = Math.abs(clamp(x / halfWidth, -1, 1) * cos + clamp(y / halfHeight, -1, 1) * sin);
       const glow =
         glowRange > 0.001 ? light.glow * clamp((facing - glowStart) / glowRange, 0, 1) ** light.glowPower * falloff : 0;
       const rim = light.edge * Math.max(0, 1 + edge / light.edgeWidth) * facing ** light.edgePower;
       const amount = Math.min(1, glow + rim);
-      // Fully in once the pull reaches about a twentieth of its strength, and
-      // smoothed over the last pixel at the edge.
-      const bends = Math.min(1, falloff * 20, -edge);
-      grey(caught, i, Math.round(127 * amount + 128), Math.round(255 * bends));
+      grey(caught, i, Math.round(127 * amount + 128), Math.round(255 * bends(pull)));
     }
   }
   return { columns, rows, across: pullAcross, down: pullDown, light: caught, shape: shapeMask };
+}
+
+/**
+ * A lens's pull as numbers, for drawing the lens rather than filtering with
+ * it (see drawn.ts): four to each device pixel, the pull across and down
+ * (each from -1 to 1, as the map's greys are from 0 to 255), how far the
+ * lens bends there at all, and how far inside the lens's shape it is, both
+ * from 0 to 1 as the map's alphas are.
+ */
+export function lensField(shape: Shape, options: LensOptions, density: number): { columns: number; rows: number; data: Float32Array } {
+  const { width, height } = shape;
+  const columns = Math.max(1, Math.round(width * density));
+  const rows = Math.max(1, Math.round(height * density));
+  const data = new Float32Array(columns * rows * 4);
+  const pullAt = puller(shape, options);
+  const pull: Pull = { edge: 0, x: 0, y: 0, amount: 0 };
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      pullAt(((column + 0.5) / columns) * width - width / 2, ((row + 0.5) / rows) * height - height / 2, pull);
+      if (pull.edge >= 0) continue;
+      const i = (row * columns + column) * 4;
+      data[i] = pull.x * pull.amount;
+      data[i + 1] = pull.y * pull.amount;
+      data[i + 2] = Math.max(0, bends(pull));
+      data[i + 3] = clamp(-pull.edge, 0, 1);
+    }
+  }
+  return { columns, rows, data };
 }
 
 /** PNG data URLs of a lens's map. */
@@ -268,7 +392,7 @@ function encode(key: string, draw: () => LensMap): Encoded | null {
   const canvas = document.createElement("canvas");
   canvas.width = map.columns;
   canvas.height = map.rows;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
   const image = context.createImageData(map.columns, map.rows);
   const png = (data: Uint8ClampedArray) => {
@@ -287,7 +411,7 @@ function encode(key: string, draw: () => LensMap): Encoded | null {
 }
 
 /** WebKit needs filters in bounding-box units. */
-const boxUnits = (): boolean =>
+export const boxUnits = (): boolean =>
   /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(?:e|ium)\//.test(navigator.userAgent);
 
 const CHANNELS = ["1 0 0 0 0  0 0 0 0 0  0 0 0 0 0", "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0", "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0"];
@@ -300,6 +424,8 @@ interface Part {
   rays: [SVGElement, SVGElement][];
   /** The blur over what the rim bends, if any, sized in place(). */
   soften?: SVGElement;
+  /** Sets the light on the rim to this share of its strength, if the filter lights it. */
+  light?: (share: number) => void;
 }
 
 const matrix = (input: string, values: string, result: string) => svg("feColorMatrix", { in: input, type: "matrix", values, result });
@@ -465,24 +591,26 @@ function graph(lenses: Bend[], box: boolean, standIn: boolean): Graph {
     // The light on the rim, from its grey: added as white, or on a light page
     // as shade multiplied in.
     let lit = bent;
+    let light: Part["light"];
     if (shine > 0) {
       const white = `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 1 0 ${-128 / 255}`;
-      filter.append(
-        svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: white, result: `glint-${k}` }),
-        svg("feComposite", { in: `glint-${k}`, in2: bent, operator: "arithmetic", k2: shine, k3: 1, result: `lit-${k}` }),
-      );
+      const add = svg("feComposite", { in: `glint-${k}`, in2: bent, operator: "arithmetic", k2: shine, k3: 1, result: `lit-${k}` });
+      filter.append(svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: white, result: `glint-${k}` }), add);
+      light = (share) => add.setAttribute("k2", String(shine * share));
       lit = `lit-${k}`;
     } else if (shine < 0) {
-      const row = `0 0 ${shine} 0 ${1 - (128 * shine) / 255}`;
-      filter.append(
-        svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: `${row}  ${row}  ${row}  0 0 0 0 1`, result: `shade-${k}` }),
-        svg("feComposite", { in: `shade-${k}`, in2: bent, operator: "arithmetic", k1: 1, result: `lit-${k}` }),
-      );
+      const values = (by: number) => {
+        const row = `0 0 ${by} 0 ${1 - (128 * by) / 255}`;
+        return `${row}  ${row}  ${row}  0 0 0 0 1`;
+      };
+      const shade = svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: values(shine), result: `shade-${k}` });
+      filter.append(shade, svg("feComposite", { in: `shade-${k}`, in2: bent, operator: "arithmetic", k1: 1, result: `lit-${k}` }));
+      light = (share) => shade.setAttribute("values", values(shine * share));
       lit = `lit-${k}`;
     }
     // Where the map covers, the bent content, split by the map's own alpha.
     filter.append(svg("feComposite", { in: lit, in2: merged("raw"), operator: "in", result: merged("inside") }));
-    return { boxed, rays, soften };
+    return { boxed, rays, soften, light };
   });
   if (!single) {
     for (const name of ["raw", "inside", ...(standIn ? ["shape"] : [])]) {
@@ -511,6 +639,8 @@ interface Placed {
   reach: number;
   dispersion: number;
   blur: number;
+  /** The share of its rim's light it has now, where that comes and goes. */
+  light?: number;
 }
 
 // Places each lens's maps and passes over content `across` by `down` px.
@@ -530,6 +660,7 @@ function place(graph: Graph, placed: Placed[], across: number, down: number, box
     // A blur of nothing is a tiny one: some browsers draw nothing at all for 0.
     const blur = Math.max(lens.blur, 0.01);
     part.soften?.setAttribute("stdDeviation", box ? `${blur / across} ${blur / down}` : String(blur));
+    part.light?.(lens.light ?? 1);
     const rect = box
       ? { x: lens.x / across, y: lens.y / down, width: lens.width / across, height: lens.height / down }
       : { x: lens.x, y: lens.y, width: lens.width, height: lens.height };
@@ -546,7 +677,8 @@ interface Fit {
   shine: number;
   ink?: Ink;
   blur: number;
-  strength: number;
+  /** How far the rim reaches, in px, for the glass at its own size. */
+  reach: number;
   dispersion: number;
   width: number;
   height: number;
@@ -566,21 +698,32 @@ export function shapeOf(glass: HTMLElement, style: CSSStyleDeclaration = getComp
   return { width, height, radius };
 }
 
-// Draws the map for the glass's size, shape and light, or takes it from the
-// cache, along with the strength, dispersion and shine read off the glass.
-function fit(glass: HTMLElement, options: LensOptions): Fit | null {
-  const style = getComputedStyle(glass);
-  const shape = shapeOf(glass, style);
-  if (!shape) return null;
-  const { width, height, radius } = shape;
+/** What a lens reads off its glass: how far it reaches, in px, and how far its colours split. */
+export function tuning(
+  style: CSSStyleDeclaration,
+  shape: Shape,
+  options: LensOptions,
+): { reach: number; dispersion: number; page: number } {
   // The page's shine is negative on a light page, where the rim darkens.
   const page = parseFloat(style.getPropertyValue("--lg-lens-shine")) || 0;
-  const shine = options.paintsLight ? 0 : options.shine === undefined ? page : Math.sign(page) * options.shine;
   const tuned = options.strengthProperty ? parseFloat(style.getPropertyValue(options.strengthProperty)) : NaN;
   const own = page > 0 ? (options.darkStrength ?? options.strength) : options.strength;
   const strength = Number.isFinite(tuned) ? tuned : own;
   const split = options.dispersionProperty ? parseFloat(style.getPropertyValue(options.dispersionProperty)) : NaN;
   const dispersion = Number.isFinite(split) ? Math.max(0, split) : options.dispersion;
+  const reach = strength * (options.bezel ? depthOf(shape, options) : Math.min(shape.width, shape.height));
+  return { reach, dispersion, page };
+}
+
+// Draws the map for the glass's size, shape and light, or takes it from the
+// cache, along with the reach, dispersion and shine read off the glass.
+function fit(glass: HTMLElement, options: LensOptions, sized: HTMLElement = glass): Fit | null {
+  const style = getComputedStyle(glass);
+  const shape = sized === glass ? shapeOf(glass, style) : shapeOf(sized);
+  if (!shape) return null;
+  const { width, height, radius } = shape;
+  const { reach, dispersion, page } = tuning(style, shape, options);
+  const shine = options.paintsLight ? 0 : options.shine === undefined ? page : Math.sign(page) * options.shine;
   const density = Math.min(devicePixelRatio || 1, 2);
   // Glass that paints its own light uses only where the map bends, which is
   // the same on any page.
@@ -591,7 +734,7 @@ function fit(glass: HTMLElement, options: LensOptions): Fit | null {
   const blur = options.blur ?? 0;
   // The page's shine is negative on a light page.
   const ink: Ink | undefined = options.ink ? (page < 0 ? "light" : "dark") : undefined;
-  return maps ? { maps, key: `${key}|${shine}|${ink}`, shine, ink, blur, strength, dispersion, width, height } : null;
+  return maps ? { maps, key: `${key}|${shine}|${ink}`, shine, ink, blur, reach, dispersion, width, height } : null;
 }
 
 /** Glass that moves over content of its own. */
@@ -642,9 +785,10 @@ let made = 0;
 // filter a new id whenever any of them has moved.
 function render(surface: Surface): void {
   const { content } = surface;
-  const across = content.offsetWidth;
-  const down = content.offsetHeight;
   const from = content.getBoundingClientRect();
+  // A drawing has no offset size; its own, before any scale on it, is its client's.
+  const across = content.offsetWidth ?? (content.clientWidth || from.width);
+  const down = content.offsetHeight ?? (content.clientHeight || from.height);
   const shown: Member[] = [];
   if (across && down) {
     // Each lens's box in the content's own pixels, past any scale on either.
@@ -654,10 +798,12 @@ function render(surface: Surface): void {
       if (!member.fit || !at.width || !at.height) continue;
       const width = at.width / unit;
       const height = at.height / unit;
-      const reach = member.fit.strength * Math.min(width, height) * member.amount;
+      // The glass may be scaled, as when it lifts: its reach is with it.
+      const reach = member.fit.reach * (Math.min(width, height) / Math.min(member.fit.width, member.fit.height)) * member.amount;
       const { dispersion } = member.fit;
       const blur = member.fit.blur * member.amount;
-      member.placed = { x: (at.left - from.left) / unit, y: (at.top - from.top) / unit, width, height, reach, dispersion, blur };
+      const light = member.options.lightLifts ? member.amount : 1;
+      member.placed = { x: (at.left - from.left) / unit, y: (at.top - from.top) / unit, width, height, reach, dispersion, blur, light };
       shown.push(member);
     }
   }
@@ -688,7 +834,7 @@ function render(surface: Surface): void {
   const next = [
     across,
     down,
-    ...placed.flatMap(({ x, y, width, height, reach, dispersion, blur }) => [x, y, width, height, reach, dispersion, blur]),
+    ...placed.flatMap(({ x, y, width, height, reach, dispersion, blur, light = 1 }) => [x, y, width, height, reach, dispersion, blur, light]),
   ]
     .map((value) => value.toFixed(2))
     .join(" ");
@@ -713,10 +859,200 @@ function render(surface: Surface): void {
   }
 }
 
+/** Calls back once the page has a moment to spare; the function returned calls that off. */
+export function whenIdle(callback: () => void): () => void {
+  if ("requestIdleCallback" in window) {
+    const handle = requestIdleCallback(callback, { timeout: 500 });
+    return () => cancelIdleCallback(handle);
+  }
+  const handle = setTimeout(callback, 50);
+  return () => clearTimeout(handle);
+}
+
+// When the page was last pressed, dragged or typed at, and whether a press is still down.
+let touched = -Infinity;
+let held = false;
+let listening = false;
+const pressing = new Set<() => void>();
+const releasing = new Set<() => void>();
+const touch = () => {
+  touched = Date.now();
+};
+const listen = () => {
+  if (listening) return;
+  listening = true;
+  const options = { capture: true, passive: true };
+  for (const type of ["pointerdown", "pointerup", "keydown"]) window.addEventListener(type, touch, options);
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      held = true;
+      for (const pressed of [...pressing]) pressed();
+    },
+    options,
+  );
+  const release = () => {
+    if (!held) return;
+    held = false;
+    for (const released of [...releasing]) released();
+  };
+  for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, release, options);
+  // A press let go of where the page doesn't hear of it is over by the next move without a button.
+  window.addEventListener(
+    "pointermove",
+    (event) => {
+      if (event.buttons) {
+        held = true;
+        touch();
+      } else release();
+    },
+    options,
+  );
+};
+
+/** Calls back whenever a press begins anywhere on the page; the function returned stops that. */
+export function onPress(callback: () => void): () => void {
+  listen();
+  pressing.add(callback);
+  return () => void pressing.delete(callback);
+}
+
+// How long after the last press or key the page counts as left alone, and
+// how long a rehearsal waits for that before it goes ahead regardless
+// (unless a press is down: see whenCalm).
+const CALM = 600;
+const PATIENCE = 4000;
+
+/**
+ * `whenIdle`, once the page has been left alone and nothing on it is moving.
+ * A control that comes into the page as part of something happening, as
+ * inside a sheet that's opening, would otherwise rehearse in the middle of
+ * it: a browser calls the gaps between an animation's frames idle.
+ */
+export function whenCalm(callback: () => void): () => void {
+  listen();
+  let since = Date.now();
+  let cancel = (): void => {};
+  let timer = 0;
+  const check = () => {
+    // Patience runs out on a page that keeps moving, never on a press that's
+    // still down: what's drawn ahead in the middle of a drag is drawn over
+    // whatever the drag is redrawing. It starts over once the press is let go.
+    if (held) {
+      const released = () => {
+        releasing.delete(released);
+        since = Date.now();
+        check();
+      };
+      releasing.add(released);
+      cancel = () => void releasing.delete(released);
+      return;
+    }
+    if ((within(touched, CALM) || springing()) && within(since, PATIENCE)) {
+      timer = window.setTimeout(check, 100);
+      return;
+    }
+    cancel = whenIdle(callback);
+  };
+  check();
+  return () => {
+    clearTimeout(timer);
+    cancel();
+  };
+}
+
+/** `whenIdle`, on a page that's shown: a hidden page gets no frames, so there it waits until it is. */
+export function whenShown(callback: () => void): () => void {
+  let cancel = (): void => {};
+  const start = () => {
+    if (document.hidden) return;
+    document.removeEventListener("visibilitychange", start);
+    cancel = whenIdle(callback);
+  };
+  document.addEventListener("visibilitychange", start);
+  start();
+  return () => {
+    document.removeEventListener("visibilitychange", start);
+    cancel();
+  };
+}
+
+/** Whether nothing should be drawn ahead: on a page that isn't shown, where frames don't come, or for someone who's asked for less to move or less transparency. */
+export const quiet = (): boolean =>
+  document.hidden || matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-reduced-motion: reduce)").matches;
+
+/** Whether `control` isn't laid out, so has no first lift to draw ahead: off the page, undisplayed, or where nothing is drawn at all, as under a test's DOM. */
+export const unseen = (control: Element): boolean => !control.getClientRects().length;
+
+/**
+ * The style that lays a copy of a control over it, all but transparent and
+ * out of reach: where a first lift is drawn ahead of the first press, with
+ * what the control itself will be drawn with.
+ */
+export const over = (control: HTMLElement): string => {
+  // Sized from the control's own box rather than its whole-pixel offset
+  // size, so that a control laid out on a fraction of a pixel is met exactly.
+  const style = getComputedStyle(control);
+  const edge = (side: "Top" | "Right" | "Bottom" | "Left") => parseFloat(style[`border${side}Width`]) || 0;
+  return (
+    `position:absolute;inset:${-edge("Top")}px auto auto ${-edge("Left")}px;box-sizing:border-box;` +
+    `width:calc(100% + ${edge("Left") + edge("Right")}px);height:calc(100% + ${edge("Top") + edge("Bottom")}px);` +
+    `margin:0;opacity:0.01;pointer-events:none`
+  );
+};
+
+/**
+ * A copy of a control laid over it (see `over`), for a first lift to be
+ * drawn on ahead of the first press: inside the control, so that nothing
+ * around it gains a sibling; out of reach of pointer, keyboard and screen
+ * reader; and nameless and roleless, so that a page that looks controls up,
+ * or sends a form, finds only the real one.
+ */
+const HOOKS = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa"];
+
+export function understudy(control: HTMLElement): HTMLElement {
+  const copy = control.cloneNode(true) as HTMLElement;
+  // Nothing a page, or a test of it, finds the control by is left on its copy.
+  for (const named of [copy, ...copy.querySelectorAll("*")]) {
+    for (const name of ["id", "role", "name", ...HOOKS]) named.removeAttribute(name);
+  }
+  copy.inert = true;
+  copy.setAttribute("aria-hidden", "true");
+  copy.style.cssText += `;${over(control)}`;
+  control.append(copy);
+  return copy;
+}
+
+/**
+ * A browser readies what a lifted control is drawn with only as it's first
+ * drawn, which holds the first lift up by a few frames. So while the page is
+ * idle, `lift` is called with a fiftieth of a lift, too little to see, and
+ * four frames on with none, unless the control is `held` by then. The
+ * function returned calls it off.
+ */
+export function liftAhead(lift: (amount: number) => void, held: () => boolean): () => void {
+  let frames = 0;
+  const cancel = whenShown(() => {
+    if (held() || quiet()) return;
+    frames = 4;
+    lift(0.02);
+    const next = () => {
+      if (!frames) return;
+      if (--frames) return void requestAnimationFrame(next);
+      if (!held()) lift(0);
+    };
+    requestAnimationFrame(next);
+  });
+  return () => {
+    cancel();
+    frames = 0;
+  };
+}
+
 const MASKING = ["image", "position", "size", "repeat", "composite"] as const;
 
 // Masks an element with its layers excluding each other, or clears its mask.
-function mask(element: HTMLElement, layers?: { image: string; position: string; size: string }): void {
+export function mask(element: HTMLElement, layers?: { image: string; position: string; size: string }): void {
   for (const part of MASKING) {
     element.style.removeProperty(`-webkit-mask-${part}`);
     element.style.removeProperty(`mask-${part}`);
@@ -819,8 +1155,8 @@ export function createBackdropLens(glass: HTMLElement, options: LensOptions): Ba
   let version = 0;
   const draw = () => {
     if (!fitted || !built) return;
-    const { width, height, strength, dispersion, blur } = fitted;
-    const reach = strength * Math.min(width, height) * amount;
+    const { width, height, dispersion, blur } = fitted;
+    const reach = fitted.reach * amount;
     place(built, [{ x: 0, y: 0, width, height, reach, dispersion, blur: blur * amount }], width, height, false);
     built.filter.id = `${name}-${++version}`;
     glass.style.setProperty("--lg-filter", `url("#${built.filter.id}")`);
@@ -859,11 +1195,10 @@ const backdrops = new Map<string, string>();
  * filter drawn for the glass's box, set as `--lg-filter` for its
  * `backdrop-filter`.
  */
-export function fitBackdropLens(glass: HTMLElement, options: LensOptions): void {
-  const fitted = fit(glass, options);
+export function fitBackdropLens(glass: HTMLElement, options: LensOptions, sized: HTMLElement = glass): void {
+  const fitted = fit(glass, options, sized);
   if (!fitted) return;
-  const { maps, key, shine, strength, dispersion, width, height } = fitted;
-  const reach = strength * Math.min(width, height);
+  const { maps, key, shine, reach, dispersion, width, height } = fitted;
   const id = `${key}|${reach}|${dispersion}`;
   let name = backdrops.get(id);
   if (!name) {
@@ -874,5 +1209,5 @@ export function fitBackdropLens(glass: HTMLElement, options: LensOptions): void 
     container().append(built.filter);
     backdrops.set(id, name);
   }
-  glass.style.setProperty("--lg-filter", `url("#${name}") saturate(1.5)`);
+  glass.style.setProperty("--lg-filter", `url("#${name}") var(--lg-finish, saturate(1.5))`);
 }

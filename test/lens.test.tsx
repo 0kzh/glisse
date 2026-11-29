@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { Slider, Switch, TabBar } from "../src";
-import { createLens, lensMap } from "../src/internal/lens";
+import { createLens, lensField, lensMap } from "../src/internal/lens";
 
 const light = { angle: 45, glow: 0.4, spread: 0.5, glowPower: 1.5, edge: 0.5, edgeWidth: 2, edgePower: 1.5 };
 const options = { strength: 0.44, dispersion: 1, depth: 2, dome: 6, splay: 0.4 };
@@ -57,6 +57,43 @@ test("glass's band and dome scale with its size", () => {
   };
   // The band is the same share of a small panel as of a large one.
   expect(bends(40)).toBeCloseTo(bends(160), 1);
+});
+
+test("a bezel pulls straight in from the rim, most at the edge, and not at all past its width", () => {
+  const glass = { strength: 2, dispersion: 0.6, depth: 0.3, maxDepth: 36, dome: 0, splay: 1, relative: true, bezel: true };
+  // 200 by 100: the bezel is 30px wide.
+  const shape = { width: 200, height: 100, radius: 20 };
+  const map = lensMap(shape, glass, light, 1);
+  const grey = (data: Uint8ClampedArray, x: number, y: number) => data[(y * map.columns + x) * 4]!;
+  // Along the top, at the middle: down only, less the further in, and none 30px in.
+  expect(grey(map.across, 100, 1)).toBe(128);
+  expect(grey(map.down, 100, 1)).toBeGreaterThan(200);
+  expect(grey(map.down, 100, 10)).toBeLessThan(grey(map.down, 100, 1));
+  expect(grey(map.down, 100, 10)).toBeGreaterThan(128);
+  expect(grey(map.down, 100, 31)).toBe(128);
+  // At the left side, across only, and from the left.
+  expect(grey(map.down, 1, 50)).toBe(128);
+  expect(grey(map.across, 1, 50)).toBeGreaterThan(200);
+  // Round a corner sharper than the bezel is wide, the pull turns smoothly:
+  // no two neighbours across the corner's diagonal differ by much.
+  for (let i = 3; i < 28; i++) {
+    expect(Math.abs(grey(map.across, i + 1, i) - grey(map.across, i, i + 1))).toBeLessThan(40);
+  }
+
+  // A large panel's bezel stops at 36px.
+  const large = lensMap({ width: 400, height: 300, radius: 40 }, glass, light, 1);
+  expect(large.down[(20 * 400 + 200) * 4]).toBeGreaterThan(128);
+  expect(large.down[(37 * 400 + 200) * 4]).toBe(128);
+
+  // The same pull as numbers, for a lens that's drawn.
+  const field = lensField(shape, glass, 1);
+  const at = (x: number, y: number) => [...field.data.slice((y * field.columns + x) * 4, (y * field.columns + x) * 4 + 4)];
+  const [across, down, bends, inside] = at(100, 1);
+  expect(across).toBe(0);
+  expect(down).toBeCloseTo((128 - grey(map.down, 100, 1)) / 127.5, 1);
+  expect(bends).toBe(1);
+  expect(inside).toBe(1);
+  expect(at(100, 50)).toEqual([0, 0, 0, 1]);
 });
 
 const browse = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
@@ -258,7 +295,7 @@ test("a lifted tab bar lens splits its labels into colours as ink, drawn with no
     // Softened at the rim, and red bends further than blue.
     expect(filter.querySelector("feGaussianBlur")).not.toBeNull();
     const scales = [...filter.querySelectorAll("feDisplacementMap")].map((map) => Number(map.getAttribute("scale")));
-    expect(scales[0]! / scales[4]!).toBeCloseTo(1.4);
+    expect(scales[0]! / scales[4]!).toBeCloseTo(1.8);
     fireEvent.pointerUp(window, pointer);
     expect(lensed[0]!.style.filter).toBe("");
   }
@@ -281,4 +318,25 @@ test("a lens bends as far as it has lifted", () => {
   lens.destroy();
   glass.remove();
   content.remove();
+});
+
+test("the light on a lens's rim lifts with it where it's asked to, and stands at full strength where it isn't", () => {
+  browse(CHROME);
+  for (const lightLifts of [true, false]) {
+    const glass = document.createElement("div");
+    const content = document.createElement("div");
+    glass.style.setProperty("--lg-lens-shine", "1");
+    document.body.append(glass, content);
+    const lens = createLens(glass, content, { strength: 0.3, dispersion: 0, depth: 2, dome: 0, splay: 1, shine: 0.5, lightLifts });
+    lens.setActive(true);
+    const light = () => Number(filterOf(content)!.querySelector('feComposite[k3="1"][in^="glint"]')!.getAttribute("k2"));
+    expect(light()).toBeCloseTo(0.5);
+    lens.update(0.5);
+    expect(light()).toBeCloseTo(lightLifts ? 0.25 : 0.5);
+    lens.update(0);
+    expect(light()).toBeCloseTo(lightLifts ? 0 : 0.5);
+    lens.destroy();
+    glass.remove();
+    content.remove();
+  }
 });

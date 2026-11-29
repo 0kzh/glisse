@@ -1,215 +1,137 @@
 ---
 name: glisse
-description: >-
-  Build Liquid Glass / iOS 26-style glass UI on the web with glisse (React
-  components: Glass, Button, Switch, Slider, TabBar, SegmentedControl, Menu,
-  Input, SearchField). Use when a project depends on glisse, imports from
-  "glisse", or the user asks for Apple Liquid Glass, frosted glass controls,
-  or iOS 26 glass on the web.
+description: Builds React UI with Glisse, a faithful implementation of Apple's Liquid Glass for the web — glass surfaces, buttons, switches, sliders, segmented controls, tab bars, menus, sheets, dialogs, modals, sidebars, toolbars and form controls. Applies when a project depends on `glisse`, imports from "glisse", or asks for Liquid Glass, iOS 26 / macOS Tahoe style, or Apple-style glass UI in React. Covers choosing components, composing them, controlled state, theming with --lg-* custom properties, backdrops, dark mode and accessibility.
 ---
 
-# glisse
+# Glisse
 
-React library that recreates Apple's Liquid Glass for the web. Package name
-`glisse`. Peer deps: `react` and `react-dom` `>=18`. Live docs:
-https://glisse.kelvinzhang.ca
+Glisse is Apple's Liquid Glass for the web: React components whose glass bends, frosts and lights what's behind it. Every control is made of the same material as the `Glass` component. Docs with live examples: https://glisse.kelvinzhang.ca (each component at `/docs/components/<slug>`, e.g. `/docs/components/tab-bar`).
 
-## Install
+## Setup
 
-```bash
+```sh
 npm install glisse
 ```
 
-Import components from `"glisse"`. Styles are injected automatically on import
-(no separate CSS import required). Optional export: `glisse/styles.css`.
-
 ```tsx
 import { Button, Switch } from "glisse";
-
-function Settings() {
-  return (
-    <div>
-      <Switch aria-label="Wi-Fi" defaultChecked />
-      <Button variant="filled">Continue</Button>
-    </div>
-  );
-}
 ```
 
-In Next.js / RSC apps, use these components from Client Components (`"use
-client"`): they touch `document` / `window` for lenses and style injection.
+- **Styles come with the components.** Importing `glisse` inserts its stylesheet once, first in `<head>`, so the app's own CSS wins ties. No CSS import, provider or Tailwind plugin is needed.
+- **Server rendering:** the bundle is marked `"use client"`, so components can be used directly from Next.js server components. To have the styles in the first paint before hydration, also import `glisse/styles.css` once in the root layout.
+- Requires React 18 or later.
 
-## Public API
+## Principles
 
-Exports from `"glisse"`:
+1. **Use Glisse's components before building glass yourself.** A bar of buttons is a `Toolbar`; a picker of 2–5 options is a `SegmentedControl`; a sheet from the bottom is a `Sheet`. Reach for `Glass` only for surfaces no component covers (a card, a caption, a lens).
+2. **Glass needs something behind it.** Liquid Glass bends and frosts what's under it. Over a flat white page it reads as a faint outline. Put it over a picture, video, map, scrolling content or a colourful background. → [glass.md](./rules/glass.md)
+3. **Configure with props and items, not markup.** Most components take an `items` array (`TabBar`, `SegmentedControl`, `Menu`, `ContextMenu`, `Toolbar`, `Select`, `RadioGroup`, `Combobox`) rather than child item components.
+4. **Theme with `--lg-*` custom properties**, not by overriding the components' CSS. → [theming.md](./theming.md)
 
-| Export | Role |
-| --- | --- |
-| `Glass` | Glass surface (`div`); spreads `HTMLAttributes<HTMLDivElement>` |
-| `Button` | Glass / filled button |
-| `Switch` | Toggle (`role="switch"`) |
-| `Slider` | Range control |
-| `Input` | Glass text field |
-| `SearchField` | `Input` preset: search type, magnifier, "Search" placeholder, clear |
-| `SegmentedControl` | Exclusive segments with lifting lens |
-| `TabBar` | Tab row / nav bar with lifting lens |
-| `Menu` | Ellipsis trigger that morphs into a glass menu |
+## Critical Rules
 
-Types: `ButtonProps`, `GlassProps`, `InputProps`, `MenuProps`, `MenuItem`,
-`MenuEntry`, `SearchFieldProps`, `SegmentedControlProps`,
-`SegmentedControlItem`, `SliderProps`, `SwitchProps`, `TabBarProps`,
-`TabBarItem`.
+These rules are **always enforced**. Each links to a file with Incorrect/Correct code pairs.
 
-## Components
+### Glass & backdrops → [glass.md](./rules/glass.md)
 
-### `Glass`
+- **Mark what's behind the glass with `data-glisse-backdrop`** (an `img`, `video`, `canvas` or container). Then the glass bends it in every browser. Unmarked, only Chromium bends the live page; other browsers show frost and the lit rim without the bend.
+- **Backdrop images and video must be same-origin, or CORS-enabled with `crossOrigin="anonymous"`.** Glisse reads their pixels.
+- **Glass takes its shape from `border-radius`.** Set the radius (via `style` or `className`); a circle (`borderRadius: "50%"`) makes a lens. Don't fake the shape with `clip-path` or a wrapper with `overflow: hidden`.
+- **Don't wrap controls in `Glass`.** `Button`, `Switch`, `TabBar`, `Toolbar` etc. are already glass.
+- **`variant="clear"` is for over pictures and video, with bold content on it.** `regular` frosts, so its content reads over anything.
 
-```tsx
-<Glass className="card">…</Glass>
-```
+### State & events → [composition.md](./rules/composition.md)
 
-### `Button`
+- **There is no `onChange`.** Controls use `onValueChange` (`Slider`, `Input`, `SearchField`, `SegmentedControl`, `TabBar`, `Select`, `RadioGroup`, `Stepper`, `Combobox`, `Sidebar`), `onCheckedChange` (`Switch`, `Checkbox`) and `onOpenChange` (`Sheet`, `Dialog`, `Modal`, `ContextMenu`, `SidebarProvider`). Each receives the new value, not an event.
+- **Controlled is `value` + `onValueChange`; uncontrolled is `defaultValue`.** Same for `checked`/`defaultChecked` and `open`/`defaultOpen`. Don't pass `value` without the handler.
+- **`Progress` runs from 0 to `max`, and `max` defaults to 1.** `value={0.4}` is 40%. For a percentage, pass `max={100}`. Leave `value` out for indeterminate.
+- **Use router links through the component's own hook.** `TabBar`: items with `href` plus `link={Link}`. `SidebarMenuButton`: `render={<Link href="…" />}`. `Toolbar` items: `href`.
 
-- `variant?: "glass" | "filled"` (default `"glass"`)
-- `destructive?: boolean` — red tint shorthand
-- `tint?: string` — any CSS colour (label on glass, fill on filled)
-- `icon?: ReactNode` — alone → round icon button; give an `aria-label`
+### Composition → [composition.md](./rules/composition.md)
 
-```tsx
-<Button variant="filled">Continue</Button>
-<Button icon={<Icon />} aria-label="Share" />
-<Button variant="filled" destructive>Delete</Button>
-<Button variant="filled" tint="#ff8d28">Order</Button>
-```
+- **`Button` has `loading`.** It swaps the icon for a `Spinner` and takes no presses. Don't hand-roll a spinner in a button.
+- **`Button` has `destructive`.** Don't tint it red yourself.
+- **Primary action: `variant="filled"`.** Everything else stays `glass`.
+- **Overlays handle their own stacking.** `Dialog`, `Sheet` and `Modal` open as a native modal `<dialog>` in the top layer; `ContextMenu` and `Combobox` lists are portaled over the page. Never give them a `z-index` or portal them yourself.
+- **`Menu` opens in place, growing out of its trigger.** Don't put it inside an ancestor with `overflow: hidden`, or the menu is clipped.
+- **One question → `Dialog`. A form or panel → `Modal`. From the bottom edge, draggable → `Sheet`.**
+- **`Modal`'s `size` sizes the controls in it.** Set `size="sm"` on the `Modal`, not on each `Button`/`Input`/`Select`/`Stepper`/`SegmentedControl`/`Combobox`.
+- **`Sidebar` parts nest in order:** `SidebarProvider` → `Sidebar` (+ `SidebarInset` beside it) → `SidebarHeader`/`SidebarContent`/`SidebarFooter` → `SidebarGroup` → `SidebarGroupContent` → `SidebarMenu` → `SidebarMenuItem` → `SidebarMenuButton`.
+- **Content that scrolls under a bar goes in `ScrollArea` with `bar={depth}`.** Don't hand-roll a blur/fade mask.
 
-### `Switch` / `Slider`
+### Styling → [styling.md](./rules/styling.md)
 
-Controlled via `checked` / `value` + `onCheckedChange` / `onValueChange`
-(not native `onChange`). Also support `defaultChecked` / `defaultValue`.
+- **Don't size icons inside components.** Pass an SVG with `stroke="currentColor"`/`fill="currentColor"` through `icon`; Glisse sizes and colours it.
+- **Don't override heights.** Controls are 28 / 32 / 40 px through `size="sm" | "md" | "lg"`.
+- **Tint with `tint`, accent with `--lg-fill`.** No raw `background` on glass.
+- **Dark mode follows the system.** Force it with `data-theme="light"` or `data-theme="dark"` on any ancestor. No `dark:` overrides.
 
-```tsx
-<Switch aria-label="Wi-Fi" checked={on} onCheckedChange={setOn} />
-<Slider value={volume} min={0} max={100} step={1} onValueChange={setVolume} />
-```
+### Accessibility → [accessibility.md](./rules/accessibility.md)
 
-### `Input` / `SearchField`
+- **Every control without visible text needs an `aria-label`:** `Switch`, `Slider`, `Stepper`, `Input`/`SearchField` without a `<label>`, icon-only `Button`, `SegmentedControl`, `RadioGroup`, `Progress`. `Menu` and `ContextMenu` require it.
+- **`Sheet` needs a `title` or an `aria-label`. `Dialog` and `Modal` need a `title`** (or `Modal.Title`).
+- **Glisse handles reduced transparency, increased contrast and reduced motion itself.** Don't add your own media queries for them.
 
-```tsx
-<Input icon={<Icon />} value={q} onValueChange={setQ} placeholder="Name" />
-<SearchField value={q} onValueChange={setQ} />
-```
-
-`SearchField` is `Input` with `type="search"`, default magnifier icon, and
-placeholder `"Search"`. A clear button appears when there is a value.
-
-### `SegmentedControl` / `TabBar`
+## Key Patterns
 
 ```tsx
-<SegmentedControl
-  aria-label="View"
-  items={[
-    { value: "day", label: "Day" },
-    { value: "week", label: "Week" },
-  ]}
-  value={view}
-  onValueChange={setView}
-/>
-
-<TabBar
-  aria-label="Sections"
-  items={[
-    { value: "home", label: "Home", icon: <HomeIcon /> },
-    { value: "search", label: "Search", href: "/search" },
-  ]}
-  value={tab}
-  onValueChange={setTab}
-  link={Link} // e.g. Next.js Link for items with href
-/>
-```
-
-`value` / `defaultValue` may be `string | null`. Tabs with `href` become
-links; pass `link` for a custom link component.
-
-### `Menu`
-
-Requires `aria-label`. Entries are `MenuItem` or `"separator"`.
-
-```tsx
-<Menu
-  aria-label="More"
-  align="end"
-  items={[
-    { label: "Duplicate", onSelect: duplicate },
-    "separator",
-    { label: "Delete", destructive: true, onSelect: remove },
-  ]}
-/>
-```
-
-## Theme and CSS variables
-
-Light defaults on `:root` / `[data-theme="light"]`. Dark via
-`[data-theme="dark"]` or `prefers-color-scheme: dark` when root is not forced
-light. App CSS wins over injected glisse styles (styles are prepended to
-`<head>`).
-
-Useful overrides on a glass node or ancestor:
-
-| Variable | Effect |
-| --- | --- |
-| `--lg-glass-bend` | Glass backdrop bend strength |
-| `--lg-glass-dispersion` | Glass colour split |
-| `--lg-rim-shine` | Rim highlight strength |
-| `--lg-switch-bend` / `--lg-slider-bend` | Thumb lens strength |
-| `--lg-tab-bend` / `--lg-tab-dispersion` | Tab bar lens |
-| `--lg-segment-bend` | Segmented control lens |
-| `--lg-fill` / `--lg-on` / `--lg-destructive` | Accent / on / destructive colours |
-
-## Browser support and refraction
-
-- **Frost + lit rim:** all modern browsers (`backdrop-filter`).
-- **Live backdrop bend** (SVG filter on `backdrop-filter`): **Chromium only**.
-- **Cross-browser bend:** mark content with `data-glisse-backdrop`. Closest
-  overlapping marked sibling/ancestor content is filtered under the glass in
-  every browser.
-
-```tsx
-<div className="scene">
-  <img data-glisse-backdrop src={wallpaper} alt="" />
-  <Glass>Controls</Glass>
+// Glass over a marked backdrop, shaped by its radius.
+<div style={{ position: "relative" }}>
+  <img data-glisse-backdrop="" src="/photo.jpg" alt="" />
+  <Glass style={{ position: "absolute", inset: "auto 16px 16px", borderRadius: 24, padding: 16 }}>Caption</Glass>
 </div>
+
+// Controlled state: onValueChange / onCheckedChange get the value, not an event.
+<Slider aria-label="Volume" value={volume} onValueChange={setVolume} />
+<Switch aria-label="Wi-Fi" checked={wifi} onCheckedChange={setWifi} />
+
+// Items arrays, not child components.
+<SegmentedControl
+  aria-label="Range"
+  items={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }]}
+  defaultValue="week"
+/>
+
+// Primary, destructive and busy buttons.
+<Button variant="filled" loading={saving}>Save</Button>
+<Button destructive>Delete</Button>
+<Button icon={<PlusIcon />} aria-label="Add" />
+
+// A question, with its buttons.
+<Dialog
+  open={open}
+  onOpenChange={setOpen}
+  title="Delete “Notes”?"
+  description="You can’t undo this action."
+  actions={<><Button onClick={() => setOpen(false)}>Cancel</Button><Button destructive onClick={remove}>Delete</Button></>}
+/>
 ```
 
-Without a marked backdrop on non-Chromium browsers, glass keeps blur/frost
-and rim lighting but does not refract the live page.
+## Component Selection
 
-## Do / don't
-
-- **Do** import from `"glisse"`; styles ship with the import.
-- **Do** mark photographic / rich backdrops with `data-glisse-backdrop` when
-  you need refraction outside Chromium.
-- **Do** give icon-only `Button`s and `Menu` an `aria-label`.
-- **Do** use `onCheckedChange` / `onValueChange` for Switch, Slider, Input,
-  TabBar, and SegmentedControl.
-- **Don't** invent props or components not listed above.
-- **Don't** expect Safari/Firefox to bend the *live* backdrop without
-  `data-glisse-backdrop`.
-- **Don't** put a large, frequently filtered backdrop under a *moving* lens
-  in Safari: redrawing the filter is CPU-heavy (~tens of ms per frame for a
-  ~1200×800@2x surface). Prefer small marked content for moving thumbs/lenses.
-- **Don't** import internal modules (`glisse/internal/...`); only the public
-  exports are supported.
-
-## Troubleshooting
-
-| Symptom | Check |
+| Need | Use |
 | --- | --- |
-| No glass look / missing CSS | Ensure you import from `"glisse"` in a browser bundle (not SSR-only). |
-| No refraction in Safari/Firefox | Add `data-glisse-backdrop` on the content behind the glass. |
-| Refraction only in Chrome | Expected for unmarked live backdrop; mark backdrop for parity. |
-| Janky moving Switch/Slider/TabBar in Safari | Shrink the marked backdrop the lens filters. |
-| Dark theme wrong | Set `data-theme="dark"` or `"light"` on an ancestor, or rely on system preference. |
-| Icon button not round / unlabeled | Pass `icon` without children and set `aria-label`. |
-| Next.js / RSC error about `document` | Render glisse components inside a Client Component. |
+| A glass surface, card or lens | `Glass` (`variant`, `interactive`, `tint`) |
+| An action | `Button` (`variant="filled"` for the primary one) |
+| On/off | `Switch` (iOS-style), `Checkbox` (macOS-style, in a list of options) |
+| One of 2–5 options, side by side | `SegmentedControl` |
+| One of a few, in a list | `RadioGroup` |
+| One of many, compact | `Select` (native list), `Combobox` (type to filter) |
+| A number | `Slider` (continuous), `Stepper` (counts) |
+| Text | `Input` (`icon`, `trailing`, `clearable`), `SearchField` |
+| App navigation, bottom | `TabBar` |
+| App navigation, side | `Sidebar` and its parts |
+| Window bar with buttons and a title | `Toolbar` + `ToolbarTitle` |
+| Actions behind a "…" button | `Menu` |
+| Actions on right-click | `ContextMenu` |
+| Confirm or alert | `Dialog` (`dismissible={false}` for an alert) |
+| A form or panel over the page | `Modal` with `Modal.Header`/`Body`/`Footer` |
+| A panel from the bottom edge | `Sheet` (`snapPoints`, `title`, `closeButton`, `action`) |
+| Content scrolling under a bar | `ScrollArea` (`bar`, `foot`) |
+| Progress, known or not | `Progress` (bar), `Spinner` (indeterminate) |
 
-For live examples of every component: https://glisse.kelvinzhang.ca
+## Reference
+
+- [components.md](./components.md): every component's props, item types and parts.
+- [theming.md](./theming.md): custom properties, dark mode, accessibility preferences.
+- Rules: [glass.md](./rules/glass.md), [composition.md](./rules/composition.md), [styling.md](./rules/styling.md), [accessibility.md](./rules/accessibility.md).

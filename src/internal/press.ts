@@ -1,5 +1,7 @@
 import { useEffect, type RefObject } from "react";
 
+import { quiet, understudy, unseen } from "./lens";
+import { kindOf, rehearsing } from "./refraction";
 import { createSpring } from "./spring";
 
 interface Feel {
@@ -15,10 +17,16 @@ const POINTER: Feel = { grow: 6, press: [417.6, 29.2], release: [230, 23.7] };
 // about 15pt bigger, and bounces back past its resting size on release.
 const TOUCH: Feel = { grow: 15, press: [515, 27.3], release: [250, 11.8] };
 
-export function usePress(ref: RefObject<HTMLElement | null>): void {
+const STEPS = 20;
+
+/** A key's press shows for at least this long, in ms: Enter has done its work before the key is up. */
+const HELD = 120;
+
+/** `active` turns it off for glass that only sometimes answers a press. */
+export function usePress(ref: RefObject<HTMLElement | null>, active = true): void {
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !active) return;
 
     const value = [1, 1, 0, 0];
     const paint = () => {
@@ -87,7 +95,8 @@ export function usePress(ref: RefObject<HTMLElement | null>): void {
     };
 
     const down = (event: PointerEvent) => {
-      if (!event.isPrimary || event.button !== 0 || pointer || el.matches(":disabled")) return;
+      if (!event.isPrimary || event.button !== 0 || pointer || el.matches(":disabled, [aria-disabled='true']")) return;
+      lift();
       pointer = {
         id: event.pointerId,
         x: event.clientX,
@@ -102,17 +111,114 @@ export function usePress(ref: RefObject<HTMLElement | null>): void {
       track(event);
     };
 
-    const reset = () => end();
+    // Enter and Space press a button as a pointer does: it lights up and
+    // grows, from the middle of the button that has the focus.
+    let key: { key: string; at: HTMLElement; since: number; timer: number } | null = null;
+
+    const lift = () => {
+      if (!key) return;
+      clearTimeout(key.timer);
+      delete key.at.dataset.pressed;
+      key = null;
+      window.removeEventListener("keyup", keyUp);
+      if (pointer) return;
+      delete el.dataset.pressed;
+      target([1, 1, 0, 0], POINTER.release);
+    };
+
+    const keyUp = (event?: KeyboardEvent) => {
+      if (!key || (event && event.key !== key.key)) return;
+      clearTimeout(key.timer);
+      key.timer = window.setTimeout(lift, Math.max(0, HELD - (performance.now() - key.since)));
+    };
+
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.repeat || key || pointer || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const at = (event.target as Element).closest<HTMLElement>("button, a[href], [role='button']");
+      // Space scrolls the page from a link; only Enter follows it.
+      if (!at || !el.contains(at) || at.matches(":disabled, [aria-disabled='true']") || (event.key === " " && at.tagName === "A")) return;
+      const box = el.getBoundingClientRect();
+      const middle = at.getBoundingClientRect();
+      el.style.setProperty("--lg-x", `${((middle.left + middle.width / 2 - box.left) / box.width) * 100}%`);
+      el.style.setProperty("--lg-y", `${((middle.top + middle.height / 2 - box.top) / box.height) * 100}%`);
+      el.dataset.pressed = "";
+      at.dataset.pressed = "";
+      const grown = 1 + POINTER.grow / Math.max(box.width, box.height, 1);
+      target([grown, grown, 0, 0], POINTER.press);
+      key = { key: event.key, at, since: performance.now(), timer: 0 };
+      window.addEventListener("keyup", keyUp);
+    };
+
+    const reset = () => {
+      end();
+      lift();
+    };
+
+    // A first press is drawn ahead on a copy, as a first lift is (see
+    // segments.tsx): lit and grown as a press would have it, where it can't
+    // be seen.
+    let copy: HTMLElement | null = null;
+    let frame = 0;
+    const call = () => {
+      cancelAnimationFrame(frame);
+      copy?.remove();
+      copy = null;
+    };
+    const ready = rehearsing(
+      (done) => {
+        if (quiet() || pointer || el.matches(":disabled") || unseen(el)) return done();
+        const { width, height } = el.getBoundingClientRect();
+        copy = understudy(el);
+        copy.dataset.pressed = "";
+        copy.style.setProperty("--lg-x", "50%");
+        copy.style.setProperty("--lg-y", "50%");
+        let step = 0;
+        frame = requestAnimationFrame(function next() {
+          if (!copy) return;
+          if (step === STEPS) {
+            call();
+            return done(true);
+          }
+          // Grown as a press grows it, then pulled as a drag pulls it.
+          const amount = ++step / STEPS;
+          const grown = 1 + (POINTER.grow / Math.max(width, height, 1)) * Math.min(1, 2 * amount);
+          const pull = Math.max(0, 2 * amount - 1);
+          const stretch = 1 + (3 / Math.max(height, 1)) * pull;
+          copy.style.scale = `${grown * stretch} ${grown / stretch}`;
+          copy.style.translate = `${4.5 * pull}px 0px`;
+          frame = requestAnimationFrame(next);
+        });
+      },
+      call,
+      () => `press|${kindOf(el)}`,
+      el,
+    );
+    // A control that was disabled rehearses once it no longer is.
+    const enabled = new MutationObserver(() => el.matches(":disabled") || ready.retry());
+    enabled.observe(el, { attributeFilter: ["disabled"] });
+    // As is one a fieldset around it had disabled.
+    for (let set = el.closest("fieldset"); set; set = set.parentElement?.closest("fieldset") ?? null) {
+      enabled.observe(set, { attributeFilter: ["disabled"] });
+    }
 
     el.addEventListener("pointerdown", down);
+    el.addEventListener("keydown", keyDown);
+    // Pressed still when the focus leaves, it's let go: the key comes up somewhere else.
+    el.addEventListener("focusout", keyUp as () => void);
     window.addEventListener("blur", reset);
     return () => {
       end();
+      lift();
+      ready();
+      enabled.disconnect();
       springs.forEach((spring) => spring.stop());
       el.removeEventListener("pointerdown", down);
+      el.removeEventListener("keydown", keyDown);
+      el.removeEventListener("focusout", keyUp as () => void);
       window.removeEventListener("blur", reset);
       el.style.removeProperty("scale");
       el.style.removeProperty("translate");
     };
-  }, [ref]);
+  }, [ref, active]);
 }

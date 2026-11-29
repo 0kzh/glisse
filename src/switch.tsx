@@ -11,7 +11,9 @@ import {
 import { useControllable } from "./internal/controllable";
 import { cx } from "./internal/cx";
 import { held } from "./internal/hold";
-import { createLens, type LensOptions } from "./internal/lens";
+import { boxUnits, createLens, liftAhead, quiet, understudy, unseen, type LensOptions } from "./internal/lens";
+import { kindOf, rehearsing, type Rehearsal } from "./internal/refraction";
+import { createOpticLens, drawsGlass, type Optic } from "./internal/optics";
 import { createSpring, type Spring } from "./internal/spring";
 
 export interface SwitchProps
@@ -21,8 +23,9 @@ export interface SwitchProps
   onCheckedChange?: (checked: boolean) => void;
 }
 
-// How far the thumb travels across the 60px track.
-const TRAVEL = 57.9 * 0.375;
+// How far the thumb travels across the track: 57.9 of the 160 it's drawn at, at the scale it's shown at (see
+// --lg-scale in styles.css), which makes the switch a whole 26px high and its thumb sit level in it.
+const TRAVEL = 57.9 * (26 / 67);
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 
 // Lifted, the thumb is a lens. As in Aave's switch, it shows the track drawn
@@ -37,6 +40,54 @@ const LENS: LensOptions = {
   splay: 0.4,
 };
 
+// WebKit filters too slowly to keep up with a drag, so there the thumb draws
+// the same lens (see optics.ts): the track a little smaller, bent at its rim.
+const OPTIC: Optic["tune"] = { depth: 0.35, bend: 0.6, dispersion: 0.5, blur: 1, zoom: 0.8, saturate: 1.45, rim: 0.9 };
+
+const STEPS = 20;
+
+/**
+ * Draws a switch's first lift ahead of its first press, where it can't be
+ * seen, as a bar's is (see segments.tsx): while the page is idle a copy of
+ * the switch, all but transparent and out of reach, lifts its thumb once
+ * along its track, a step each frame, and is gone. Returns a function that
+ * calls it off.
+ */
+function rehearse(el: HTMLButtonElement, travel: () => number, busy: () => boolean): Rehearsal {
+  let copy: HTMLElement | null = null;
+  let lens: ReturnType<typeof createLens> | null = null;
+  let frame = 0;
+  const end = () => {
+    cancelAnimationFrame(frame);
+    lens?.destroy();
+    copy?.remove();
+    lens = copy = null;
+  };
+  const run = (done: (drew?: boolean) => void) => {
+    if (quiet() || busy() || unseen(el)) return done();
+    copy = understudy(el);
+    const part = (selector: string) => copy!.querySelector<HTMLElement>(selector)!;
+    const thumb = part(".lg-switch-thumb");
+    const face = part(".lg-thumb-face");
+    lens = createLens(thumb, part(".lg-switch-inset"), LENS, part(".lg-switch-bed"));
+    let step = 0;
+    frame = requestAnimationFrame(function next() {
+      if (step === STEPS) {
+        end();
+        return done(true);
+      }
+      const amount = ++step / STEPS;
+      thumb.style.transform = `translate(${amount * travel()}px, -50%) scale(${0.65 + 0.25 * amount})`;
+      face.style.opacity = String(1 - 0.85 * amount);
+      copy!.style.setProperty("--lg-lift", String(amount));
+      lens!.setActive(true);
+      lens!.update();
+      frame = requestAnimationFrame(next);
+    });
+  };
+  return rehearsing(run, end, () => kindOf(el, el.querySelector(".lg-switch-thumb")!), el);
+}
+
 export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLButtonElement>> = /* @__PURE__ */ forwardRef<
   HTMLButtonElement,
   SwitchProps
@@ -46,6 +97,7 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
 ) {
   const ref = useRef<HTMLButtonElement>(null);
   const bedRef = useRef<HTMLSpanElement>(null);
+  const trackRef = useRef<HTMLSpanElement>(null);
   const insetRef = useRef<HTMLSpanElement>(null);
   const fillRef = useRef<HTMLSpanElement>(null);
   const insetFillRef = useRef<HTMLSpanElement>(null);
@@ -55,6 +107,7 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
   const travel = TRAVEL;
   const latest = useRef({ checked, setChecked, travel });
   const springs = useRef<{ position: Spring; color: Spring } | null>(null);
+  const rehearsal = useRef<Rehearsal | null>(null);
   useImperativeHandle(forwardedRef, () => ref.current!);
 
   useEffect(() => {
@@ -72,7 +125,16 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
     const fills = [fillRef.current!, insetFillRef.current!];
     const thumb = thumbRef.current!;
     const face = faceRef.current!;
-    const lens = createLens(thumb, insetRef.current!, LENS, bedRef.current!);
+    const filtered = () => createLens(thumb, insetRef.current!, LENS, bedRef.current!);
+    const drawn = boxUnits() && drawsGlass();
+    const lens = drawn
+      ? createOpticLens(thumb, null, LENS, {
+          layers: () => [trackRef.current!, fillRef.current!],
+          replaces: bedRef.current!,
+          tune: OPTIC,
+          instead: filtered,
+        })
+      : filtered();
     let x = 0;
     let scale = 0.65;
     const paint = () => {
@@ -100,9 +162,15 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
     color.paint();
     lift.paint();
 
-    let gesture: { id: number; x: number; y: number; from: number; moved: boolean; at: number; box: DOMRect } | null =
+    let gesture: { id: number; x: number; y: number; from: number; moved: boolean; at: number; box: DOMRect; scale: number } | null =
       null;
     let ignoreClick = false;
+    // The first lift is readied ahead of the first press: drawn glass by a
+    // lift too small to see, a filter's on a copy (see rehearse).
+    const busy = () => !!gesture || el.disabled;
+    const ready = drawn
+      ? liftAhead((amount) => lift.set(amount, true), busy)
+      : (rehearsal.current = rehearse(el, () => latest.current.travel, busy));
 
     const sync = () => {
       position.set(latest.current.checked ? 1 : 0);
@@ -123,6 +191,7 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
       if (!event.isPrimary || event.button !== 0 || el.disabled) return;
       event.preventDefault();
       ignoreClick = false;
+      const box = el.getBoundingClientRect();
       gesture = {
         id: event.pointerId,
         x: event.clientX,
@@ -130,7 +199,10 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
         from: latest.current.checked ? 1 : 0,
         moved: false,
         at: performance.now(),
-        box: el.getBoundingClientRect(),
+        box,
+        // The pointer moves in the screen's pixels and the thumb in the
+        // switch's own: a zoomed or scaled switch's are larger or smaller.
+        scale: el.offsetWidth && box.width ? box.width / el.offsetWidth : 1,
       };
       el.setPointerCapture(event.pointerId);
       lift.set(1);
@@ -138,7 +210,7 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
 
     const move = (event: PointerEvent) => {
       if (event.pointerId !== gesture?.id) return;
-      const dx = event.clientX - gesture.x;
+      const dx = (event.clientX - gesture.x) / gesture.scale;
       const dy = Math.abs(event.clientY - gesture.y);
       // A quick vertical swipe is a scroll; once held, the switch keeps it.
       if (!held(gesture.at, gesture.moved) && dy > 10 && dy > Math.abs(dx) + 4) {
@@ -156,8 +228,8 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
     const up = (event: PointerEvent) => {
       if (event.pointerId !== gesture?.id) return;
       ignoreClick = true;
-      const { from, x, moved, box } = gesture;
-      const value = from + (event.clientX - x) / latest.current.travel;
+      const { from, x, moved, box, scale } = gesture;
+      const value = from + (event.clientX - x) / scale / latest.current.travel;
       // A drag lands where it's let go; a tap only counts on the switch.
       const near = event.clientY >= box.top - 24 && event.clientY <= box.bottom + 24;
       settle(moved ? value > 0.5 : near ? !latest.current.checked : undefined);
@@ -187,6 +259,8 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
     el.addEventListener("click", click);
     return () => {
       springs.current = null;
+      rehearsal.current = null;
+      ready();
       [position, color, lift].forEach((spring) => spring.stop());
       lens.destroy();
       el.removeEventListener("pointerdown", down);
@@ -199,6 +273,11 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
     };
   }, []);
 
+  // A switch that was disabled as the page went idle rehearses once it no longer is.
+  useEffect(() => {
+    if (!props.disabled) rehearsal.current?.retry();
+  }, [props.disabled]);
+
   return (
     <button
       ref={ref}
@@ -209,7 +288,7 @@ export const Switch: ForwardRefExoticComponent<SwitchProps & RefAttributes<HTMLB
       {...props}
     >
       <span ref={bedRef} className="lg-switch-bed" aria-hidden>
-        <span className="lg-switch-track">
+        <span ref={trackRef} className="lg-switch-track">
           <span ref={fillRef} className="lg-switch-fill" />
         </span>
       </span>

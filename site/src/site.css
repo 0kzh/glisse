@@ -1,0 +1,819 @@
+:root {
+  --bg: #fff;
+  --window: #fff;
+  --window-glass: rgb(230 230 230 / 0.6);
+  --window-field: rgb(237 236 235 / 0.6);
+  --window-field-shine: 1;
+  --window-field-edge: rgb(0 0 0 / 0.1);
+  --window-toggle: rgb(250 250 250 / 0.6);
+  --site-sidebar: rgb(236 235 234 / 0.6);
+  --site-sidebar-glass: rgb(239 238 237 / 0.6);
+  --site-sidebar-edge: rgb(0 0 0 / 0.16);
+  --site-sidebar-shine: 1;
+  --thread: #fff;
+  --bubble: #e9e9eb;
+  --fg: #0a0a0a;
+  --muted: #6b6b70;
+  --line: #e7e7ea;
+  --subtle: #f6f6f7;
+  --code: #f6f6f7;
+  --sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --sh-class: #7c3aed;
+  --sh-identifier: #18181b;
+  --sh-sign: #71717a;
+  --sh-property: #0369a1;
+  --sh-entity: #0f766e;
+  --sh-jsxliterals: #18181b;
+  --sh-string: #15803d;
+  --sh-keyword: #be185d;
+  --sh-comment: #a1a1aa;
+  --wordmark-top: rgb(60 60 65 / 0.92);
+  --wordmark-mid: rgb(19 19 21 / 0.86);
+  --wordmark-foot: rgb(38 38 42 / 0.92);
+  --wordmark-glint: 0.42;
+  --wordmark-glint-back: 0.2;
+  --wordmark-shadow: drop-shadow(0 0.5px 0 rgb(255 255 255 / 0.9));
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0a0a0a;
+  --window: #2a2a2a;
+  --window-glass: rgb(89 87 85 / 0.62);
+  --window-field: rgb(150 150 150 / 0.4);
+  --window-field-shine: var(--lg-field-shine);
+  --window-field-edge: var(--lg-field-outline);
+  --window-toggle: var(--window-glass);
+  --site-sidebar: rgb(47 46 45 / 0.62);
+  --site-sidebar-glass: var(--lg-glass);
+  --site-sidebar-edge: transparent;
+  --site-sidebar-shine: var(--lg-rim-shine);
+  --thread: #1e1e1e;
+  --bubble: #3b3b3d;
+  --fg: #fafafa;
+  --muted: #a1a1a6;
+  --line: #232326;
+  --subtle: #141416;
+  --code: #111113;
+  --sh-class: #c4b5fd;
+  --sh-identifier: #e4e4e7;
+  --sh-sign: #a1a1aa;
+  --sh-property: #7dd3fc;
+  --sh-entity: #5eead4;
+  --sh-jsxliterals: #e4e4e7;
+  --sh-string: #86efac;
+  --sh-keyword: #f9a8d4;
+  --sh-comment: #6b6b70;
+  --wordmark-top: rgb(255 255 255 / 0.94);
+  --wordmark-mid: rgb(255 255 255 / 0.68);
+  --wordmark-foot: rgb(255 255 255 / 0.8);
+  --wordmark-glint: 0.75;
+  --wordmark-glint-back: 0.4;
+  --wordmark-shadow: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.4));
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --bg: #0a0a0a;
+    --window: #2a2a2a;
+    --window-glass: rgb(89 87 85 / 0.62);
+    --window-field: rgb(150 150 150 / 0.4);
+    --window-field-shine: var(--lg-field-shine);
+    --window-field-edge: var(--lg-field-outline);
+    --window-toggle: var(--window-glass);
+    --site-sidebar: rgb(47 46 45 / 0.62);
+    --site-sidebar-glass: var(--lg-glass);
+    --site-sidebar-edge: transparent;
+    --site-sidebar-shine: var(--lg-rim-shine);
+    --thread: #1e1e1e;
+    --bubble: #3b3b3d;
+    --fg: #fafafa;
+    --muted: #a1a1a6;
+    --line: #232326;
+    --subtle: #141416;
+    --code: #111113;
+    --sh-class: #c4b5fd;
+    --sh-identifier: #e4e4e7;
+    --sh-sign: #a1a1aa;
+    --sh-property: #7dd3fc;
+    --sh-entity: #5eead4;
+    --sh-jsxliterals: #e4e4e7;
+    --sh-string: #86efac;
+    --sh-keyword: #f9a8d4;
+    --sh-comment: #6b6b70;
+    --wordmark-top: rgb(255 255 255 / 0.94);
+    --wordmark-mid: rgb(255 255 255 / 0.68);
+    --wordmark-foot: rgb(255 255 255 / 0.8);
+    --wordmark-glint: 0.75;
+    --wordmark-glint-back: 0.4;
+    --wordmark-shadow: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.4));
+    color-scheme: dark;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.65 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+a {
+  color: inherit;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+code {
+  font-family: var(--mono);
+  font-size: 0.87em;
+}
+
+/* The site is a window of its own: Glisse's Sidebar beside the page, and
+   its Toolbar floating over what scrolls under it. */
+.site {
+  --lg-sidebar-trigger-offset: 24px;
+}
+.site-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding-inline-start: 8px;
+}
+/* The search field says what brings the caret to it, until it has it. */
+.site-search kbd {
+  transition: opacity 0.15s;
+}
+.site-search:focus-within kbd {
+  opacity: 0;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+/* The name (assets/glisse-wordmark.svg) as glass: pale on a dark ground, smoked on a
+   light one, lit along the edges that face the light and the ones across from them. */
+.wordmark {
+  display: block;
+  width: calc(22px * 124.7953 / 41.4297);
+  height: 22px;
+  filter: var(--wordmark-shadow);
+}
+.wordmark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wordmark .face-top {
+  stop-color: var(--wordmark-top);
+  stop-opacity: 1;
+}
+.wordmark .face-mid {
+  stop-color: var(--wordmark-mid);
+  stop-opacity: 1;
+}
+.wordmark .face-foot {
+  stop-color: var(--wordmark-foot);
+  stop-opacity: 1;
+}
+.wordmark .glint {
+  fill-opacity: var(--wordmark-glint);
+}
+.wordmark .glint-back {
+  fill-opacity: var(--wordmark-glint-back);
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  .wordmark {
+    filter: none;
+  }
+  .wordmark svg > use {
+    fill: currentColor;
+  }
+  .wordmark svg > use ~ use {
+    display: none;
+  }
+}
+.site-none {
+  margin: 4px 8px;
+  color: var(--muted);
+}
+.site-credit {
+  align-self: start;
+  padding: 2px 8px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+.site-credit:hover {
+  color: var(--fg);
+}
+/* Under the sidebar and its trigger, over the page; only what it holds takes the pointer. */
+.site-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 16px 24px 8px;
+  padding-inline-start: calc(24px + var(--lg-sidebar-trigger-room));
+  color: var(--fg);
+  pointer-events: none;
+}
+.site-bar > * {
+  pointer-events: auto;
+}
+/* The page's name comes into the bar as its heading goes up under it. */
+.site-title {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease,
+    visibility 0s 180ms;
+}
+.site-title[data-named] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-title {
+    transform: none;
+  }
+}
+.site-page {
+  position: relative;
+  isolation: isolate;
+}
+/* What scrolls under it is blurred, most at the top and not at all at its
+   foot, and fades into the page there: no line. */
+.site-bar::before,
+.site-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -12px;
+  z-index: -1;
+  pointer-events: none;
+}
+.site-bar::before {
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(#000, transparent 70%);
+  mask-image: linear-gradient(#000, transparent 70%);
+}
+.site-bar::after {
+  background: linear-gradient(color-mix(in srgb, var(--bg) 78%, transparent), transparent);
+}
+/* A column in the middle of the window, where the sidebar leaves it room to
+   be: there, nothing on the page moves as the sidebar comes and goes, and
+   none of its glass is drawn again for it. In a narrower window the sidebar
+   pushes it aside and it takes the middle back as that leaves. So the page
+   runs under the sidebar and keeps clear of it on its own, where the
+   library's content would be laid out again on every frame of the slide.
+   --site-clear runs with the sidebar; the window being resized isn't eased after. */
+@property --site-clear {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.site:has(.site-page) > .lg-sidebar-inset {
+  border-inline-width: 0 !important;
+}
+/* Only where the sidebar reaches the column (twice its 248px, and the
+   column's 824px): run where it changes nothing, it still has the whole
+   page drawn again on every frame. */
+@media (max-width: 1319.98px) {
+  .site-page,
+  .site:has(.site-page) .site-bar {
+    transition: --site-clear var(--lg-sidebar-ease);
+  }
+}
+.site:has(> .lg-sidebar[data-state="expanded"]:not([data-mobile])) :is(.site-page, .site-bar) {
+  --site-clear: 1;
+}
+.site[data-resizing] :is(.site-page, .site-bar) {
+  transition: none;
+}
+.site-page,
+.site:has(.site-page) .site-bar {
+  --site-middle: max(0px, (100% - 824px) / 2);
+  --site-near: max(var(--site-middle), var(--lg-sidebar-room) * var(--site-clear));
+  --site-far: max(0px, min(var(--site-middle), 100% - var(--site-near) - 824px));
+}
+/* The bar's title stands over the column's text. Its blur is the column's
+   width: reaching over the sidebar, it would be made again on every frame
+   of that sliding, and everything down the page with it. */
+.site:has(.site-page) .site-bar {
+  padding-inline-start: max(24px + var(--lg-sidebar-trigger-room), var(--site-near) + 32px);
+}
+.site:has(.site-page) .site-bar::before {
+  inset-inline: var(--site-near) var(--site-far);
+}
+.site-page {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 824px;
+  margin-block: 0;
+  margin-inline: var(--site-near) var(--site-far);
+  padding: 24px 32px 80px;
+}
+.page h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+}
+.page .lead {
+  margin: 10px 0 28px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.page h2 {
+  margin: 44px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.page h3 {
+  margin: 28px 0 8px;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+.page p,
+.page li {
+  text-wrap: pretty;
+}
+.page ul {
+  padding-left: 20px;
+}
+.page li + li {
+  margin-top: 8px;
+}
+.page :not(pre) > code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--code);
+  border: 1px solid var(--line);
+}
+.pager {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 64px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.pager a {
+  text-decoration: none;
+  font-weight: 500;
+}
+.pager a:hover {
+  text-decoration: underline;
+}
+
+.code {
+  position: relative;
+  margin: 16px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--code);
+}
+.code pre {
+  margin: 0;
+  padding: 16px 18px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.code-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.code:hover .code-copy,
+.code-copy:focus-visible {
+  opacity: 1;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+}
+.tabs button {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tabs button:hover {
+  color: var(--fg);
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--subtle);
+  color: var(--fg);
+}
+/* An example's own sidebar keeps its trigger where the library puts it,
+   not where the site's is: the site's offset would reach it from above. */
+.preview {
+  --lg-sidebar-trigger-offset: initial;
+  margin: 16px 0 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.preview .code {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.swatches {
+  display: flex;
+  gap: 6px;
+  padding-right: 6px;
+}
+.swatches button {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+  background: var(--subtle) center / cover;
+}
+.swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.preview-stage {
+  position: relative;
+  /* A drag over the stage moves its glass, and doesn't select the page. */
+  -webkit-user-select: none;
+  user-select: none;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  background: var(--subtle);
+  color: var(--lg-foreground);
+}
+.backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+  user-select: none;
+}
+.backdrop-plain {
+  background-image: radial-gradient(color-mix(in srgb, var(--fg) 12%, transparent) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+.preview-content {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  max-width: 100%;
+}
+/* An example that is a whole window fills the stage, in the site's theme. */
+.preview-window {
+  display: block;
+  background: var(--bg);
+  color: var(--fg);
+  text-align: start;
+  -webkit-user-select: auto;
+  user-select: auto;
+}
+/* Its bars and fields are a window's: a shade off what they lie on (a toolbar's
+   buttons are 240 on a white Finder window and 71 on a dark one's 44), where
+   the page's own glass is made to lie over pictures. */
+.preview-window {
+  --lg-glass: var(--window-glass);
+}
+/* A toolbar's buttons keep that shade under the field's rim, which the library
+   gives them with the field's tint. */
+.preview-window .lg-toolbar-group.lg-glass {
+  --lg-glass: var(--window-glass);
+}
+/* What lies on a window's sidebar is macOS's: a search field of the sidebar's
+   own shade in light (234 on 238) and well above it in dark (94 on 45), told
+   from it by its line of light and a hairline; a toggle lighter than the
+   sidebar (245 on 238) with the same two. The toggle is on the sidebar while
+   that's out, or a rail. */
+.preview-window .lg-sidebar[data-state="expanded"] .lg-input {
+  --lg-glass: var(--window-field);
+  --lg-rim-shine: var(--window-field-shine);
+  --lg-field-outline: var(--window-field-edge);
+}
+/* A sidebar's field is that glass, fitted to macOS's, not the faint layer the
+   library makes of glass on glass: it keeps the finish that was fitted with. */
+:is(.preview-window, .site) .lg-sidebar .lg-input.lg-glass[data-within] {
+  -webkit-backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-finish);
+  backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-finish);
+}
+.preview-window .lg-sidebar:is([data-state="expanded"], [data-collapsible="icon"]) .lg-sidebar-trigger {
+  --lg-glass: var(--window-toggle);
+  --lg-rim-shine: var(--site-sidebar-shine);
+}
+.preview-window .lg-sidebar:is([data-state="expanded"], [data-collapsible="icon"]) .lg-sidebar-trigger[data-rim] {
+  box-shadow:
+    0 0 0 0.5px var(--site-sidebar-edge),
+    0 1px 3px var(--lg-drop);
+}
+/* The site's own sidebar lies on the page, not in a window: a dark page is
+   darker than any tint over it, so there the panel stays the lighter of the two. */
+.site > .lg-sidebar {
+  --lg-sidebar-glass: var(--site-sidebar);
+}
+/* What lies on it while it's out is the sidebar's own shade, not white, as a
+   macOS sidebar's search field and toggle are (236 on 238): glass told from it
+   by a white line of light inside a dark hairline, and in the field a shade
+   that dips under the top lip and lifts toward the foot (238, 234, 239). */
+.site > .lg-sidebar[data-state="expanded"] :is(.lg-button, .lg-input) {
+  --lg-glass: var(--site-sidebar-glass);
+}
+/* The field has macOS's rim and edge from the library; the toggle is given its own here. */
+.site > .lg-sidebar[data-state="expanded"] .lg-button {
+  --lg-rim-shine: var(--site-sidebar-shine);
+}
+.site > .lg-sidebar[data-state="expanded"] .lg-button[data-rim] {
+  box-shadow:
+    0 0 0 0.5px var(--site-sidebar-edge),
+    0 1px 3px var(--lg-drop);
+}
+/* Its list scrolls up under its header, 102px deep, and down under its footer, and softens there (see Sidebar): from above the footer, 40px deep, so what is under its text is at its softest. */
+.site-nav {
+  --site-nav-bar: 102px;
+  --site-nav-foot: 64px;
+}
+/* Where the panel's glass is a layer under what it holds (WebKit, see Sidebar),
+   the field no longer has the panel's tint through it, so it takes it itself. */
+.site > .lg-sidebar[data-state="expanded"] > .lg-sidebar-panel:has(.site-nav[data-soften="backdrop"]) .lg-input {
+  --lg-glass: var(--site-sidebar);
+}
+.preview-window > .lg-sidebar-wrapper {
+  height: 100%;
+  min-height: 0;
+}
+.preview-window main {
+  max-width: none;
+  padding: 0;
+}
+
+/* The apps in the sidebar's examples, on a macOS window's own colours. */
+.demo-window {
+  background: var(--window);
+}
+/* Messages' own: a dark conversation is nearer black than a Finder window (30
+   against 44), and its sidebar the lighter of the two (39). */
+.demo-messages {
+  --window: var(--thread);
+  --lg-sidebar-glass: var(--site-sidebar);
+}
+.demo {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  font-size: 13px;
+}
+/* Its toolbar floats over what scrolls, in line with the sidebar's own
+   trigger and clear of it, as a window's does on macOS. */
+.demo-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  padding: 16px 16px 8px;
+  padding-inline-start: calc(16px + var(--lg-sidebar-trigger-room));
+  color: var(--fg);
+}
+/* What scrolls starts under it, in a ScrollArea as deep as it is. */
+.demo-scroll {
+  padding: 4px 16px 16px;
+}
+.demo-muted {
+  color: var(--muted);
+}
+.demo h4 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+/* Covers of one size from the leading edge, as a native grid's: a wider
+   window holds more of them, and none of them moves or grows. */
+.demo-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 112px);
+  gap: 14px;
+}
+.demo-shelf figure {
+  margin: 0;
+  min-width: 0;
+}
+.demo-shelf figure > div {
+  aspect-ratio: 1;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+.demo-shelf figcaption,
+.demo-shelf figcaption span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.demo-hero {
+  display: flex;
+  max-width: 616px;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 150px;
+  padding: 16px;
+  border-radius: 14px;
+  color: #fff;
+}
+.demo-hero strong {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+/* Columns of a set width from the leading edge, as a native list's: a
+   narrower window cuts the last of them short, and none of them moves. */
+.demo-files {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.demo-files th:nth-child(1) {
+  width: 200px;
+}
+.demo-files th:nth-child(2) {
+  width: 140px;
+}
+.demo-files th:nth-child(3) {
+  width: 80px;
+}
+.demo-files th {
+  padding: 6px 8px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: start;
+}
+.demo-files td {
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.demo-files td:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.demo-files tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.demo-files tr > :nth-child(n + 2) {
+  color: var(--muted);
+}
+.demo-files svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #0a84ff;
+}
+.demo-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.demo-thread p {
+  max-width: 70%;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 17px;
+  background: var(--bubble);
+  line-height: 1.35;
+}
+.demo-thread p[data-from="me"] {
+  align-self: flex-end;
+  background: #0a84ff;
+  color: #fff;
+}
+.demo-thread time {
+  align-self: center;
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.demo-compose {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 8px 16px 12px;
+}
+.demo-compose > :first-child {
+  flex: 1;
+  max-width: none;
+}
+
+.props {
+  margin: 16px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+.props table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.props th {
+  padding: 9px 14px;
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 13px;
+  background: var(--subtle);
+}
+.props td {
+  padding: 11px 14px;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+.props td p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.props td:nth-child(2) code {
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+@media (max-width: 760px) {
+  .site-page {
+    padding: 16px 20px 64px;
+  }
+}
+
+.lens:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+/* The Context Menu example's area. */
+.context-area {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 420px;
+  max-width: 100%;
+  height: 220px;
+  white-space: nowrap;
+  border: 1px dashed color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 500;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+}

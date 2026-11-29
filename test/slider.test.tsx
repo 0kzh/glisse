@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { Slider } from "../src";
@@ -29,4 +29,43 @@ test("passes range attributes through", () => {
 test("keeps a touch on the thumb from scrolling the page", () => {
   const css = document.querySelector("style#glisse-styles")!.textContent!;
   expect(css).toMatch(/\.lg-slider input::-webkit-slider-thumb\s*\{[^}]*touch-action:\s*none/);
+});
+
+test("its first lift is drawn ahead on a copy, out of sight and out of reach, and the slider is left alone", async () => {
+  vi.useFakeTimers();
+  const { container } = render(
+    <form>
+      <Slider id="volume" name="volume" aria-label="Volume" defaultValue={40} />
+    </form>,
+  );
+  const root = container.querySelector<HTMLElement>(".lg-slider")!;
+  const before = root.outerHTML;
+
+  await act(() => vi.advanceTimersByTimeAsync(60));
+  const copy = root.lastElementChild as HTMLElement;
+  expect(copy.className).toBe(root.className);
+  expect(copy.inert).toBe(true);
+  expect(copy.getAttribute("aria-hidden")).toBe("true");
+  expect(copy.querySelector("[id], [name], [role]")).toBeNull();
+  expect(copy.style.position).toBe("absolute");
+  expect(copy.style.opacity).toBe("0.01");
+  expect(screen.getAllByRole("slider")).toHaveLength(1);
+  expect([...new FormData(container.querySelector("form")!).keys()]).toEqual(["volume"]);
+
+  await act(() => vi.advanceTimersToNextTimerAsync());
+  await act(() => vi.advanceTimersToNextTimerAsync());
+  expect(parseFloat(copy.style.getPropertyValue("--lg-lift"))).toBeGreaterThan(0);
+
+  await act(() => vi.runAllTimersAsync());
+  expect(copy.isConnected).toBe(false);
+  expect(root.outerHTML).toBe(before);
+  vi.useRealTimers();
+});
+
+test("no copy is made of a disabled slider", async () => {
+  vi.useFakeTimers();
+  render(<Slider aria-label="Volume" disabled />);
+  await act(() => vi.runAllTimersAsync());
+  expect(document.querySelectorAll(".lg-slider")).toHaveLength(1);
+  vi.useRealTimers();
 });
