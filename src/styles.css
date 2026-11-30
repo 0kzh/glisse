@@ -3787,6 +3787,16 @@ button.lg-sheet-handle:focus-visible {
   pointer-events: none;
 }
 
+/* Tapped, a field whose text is under 16px has iOS zoom the page in on it,
+   and the page stays zoomed after. On iOS a field's text is 16px, near the
+   17 of its own fields. (Only iOS has -webkit-touch-callout.) */
+@supports (-webkit-touch-callout: none) {
+  .lg-input input,
+  .lg-select select {
+    font-size: max(16px, var(--lg-control-font, 14px));
+  }
+}
+
 .lg-select:has(select:focus-visible) {
   outline: 2px solid var(--lg-ring);
   outline-offset: 2px;

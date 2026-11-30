@@ -277,23 +277,41 @@ export const Combobox: ForwardRefExoticComponent<ComboboxProps & RefAttributes<H
       }
     }
     let over: boolean | null = null;
+    // On a phone less than the window can be seen: the keyboard covers its foot, and zoomed in or panned it's a
+    // part of it. The list opens in what's left, or it's cut off by what covers the rest.
+    const view = window.visualViewport;
     const place = () => {
       const field = root.getBoundingClientRect();
-      const below = innerHeight - field.bottom - GAP - 8;
-      const above = field.top - GAP - 8;
+      // Where a fixed thing is put and where a thing is found aren't always measured from the same place. On iOS
+      // with the keyboard up, what's fixed is put from the top of the whole window, and what's on the page is found
+      // from the top of the part of it that's seen. The card is fixed, so it says how far apart the two are.
+      const set = getComputedStyle(card);
+      const found = card.getBoundingClientRect();
+      const [dx, dy] = [found.left - parseFloat(set.left), found.top - parseFloat(set.top)].map((by) => (Number.isFinite(by) ? by : 0)) as [number, number];
+      const [top, bottom] = view ? [view.offsetTop + dy, view.offsetTop + dy + view.height] : [0, innerHeight];
+      const below = bottom - field.bottom - GAP - 8;
+      const above = field.top - top - GAP - 8;
       // On the side it opened on, whatever it comes to hold.
       over ??= card.offsetHeight > below && above > below;
       card.dataset.side = over ? "top" : "bottom";
-      card.style.left = `${field.left}px`;
+      card.style.left = `${field.left - dx}px`;
       card.style.width = `${field.width}px`;
-      card.style.top = over ? "auto" : `${field.bottom + GAP}px`;
-      card.style.bottom = over ? `${innerHeight - field.top + GAP}px` : "auto";
+      card.style.top = over ? "auto" : `${field.bottom + GAP - dy}px`;
+      // From the foot of what it's laid out in, which is the window whatever is seen of it (and is without a scrollbar's depth).
+      card.style.bottom = over ? `${(document.documentElement.clientHeight || innerHeight) - field.top + GAP + dy}px` : "auto";
       card.style.setProperty("--lg-combobox-room", `${Math.max(80, over ? above : below)}px`);
+    };
+    // As much of the window comes or goes at once when a keyboard does: the list takes its side again.
+    const fit = () => {
+      over = null;
+      place();
     };
     place();
     placeRef.current = place;
     addEventListener("scroll", place, true);
     addEventListener("resize", place);
+    view?.addEventListener("resize", fit);
+    view?.addEventListener("scroll", place);
 
     const surface = surfaceRef.current!;
     const list = listRef.current!;
@@ -349,6 +367,8 @@ export const Combobox: ForwardRefExoticComponent<ComboboxProps & RefAttributes<H
       placeRef.current = null;
       removeEventListener("scroll", place, true);
       removeEventListener("resize", place);
+      view?.removeEventListener("resize", fit);
+      view?.removeEventListener("scroll", place);
     };
   }, [mounted, ahead]);
 
