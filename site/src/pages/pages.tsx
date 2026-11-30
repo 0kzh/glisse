@@ -212,8 +212,8 @@ const COMPONENTS: Record<string, Doc> = {
     lead: "A button of glass, or filled with the accent colour for the primary action.",
     usage: `import { Button } from "glisse";\n\n<Button variant="filled">Continue</Button>`,
     examples: [
-      { name: "button", scene: "plain", without: ["ipad"] },
-      { name: "button-icon", title: "With an icon", text: "An icon alone makes the button a circle.", scene: "plain" },
+      { name: "button", scene: "sky", without: ["ipad"] },
+      { name: "button-icon", title: "With an icon", text: "An icon alone makes the button a circle.", scene: "sky" },
     ],
     props: [
       { name: "variant", type: `"glass" | "filled"`, default: `"glass"`, description: "Clear glass, or filled with the accent colour." },
