@@ -140,8 +140,8 @@ function Backdrops() {
     <>
       <h2 id="backdrops">Backdrops</h2>
       <p>
-        Only Chromium can bend the live page behind an element. For glass to bend what's behind it in Safari and Firefox too, say what that is: add{" "}
-        <code>data-glisse-backdrop</code> to the image, video, canvas or container under your glass.
+        Chrome bends whatever is behind the glass. For Safari and Firefox, add <code>data-glisse-backdrop</code> to the image, video or container
+        behind it.
       </p>
       {/* The picture is the example's own, so it's shown over the plain page alone. */}
       <Preview code={sources["../examples/backdrop.tsx"]!} scene="plain" without={["ventura", "sonoma", "ipad", "sky"]} height={320}>
@@ -150,8 +150,8 @@ function Backdrops() {
         </div>
       </Preview>
       <p>
-        With nothing marked, glass still frosts and keeps its lit rim in those browsers; it just doesn't bend. Serve marked images and video from your
-        own origin, or with CORS headers and <code>crossOrigin="anonymous"</code>, so Glisse can read them.
+        Without it, the glass still frosts there but doesn't bend. Images from another site need CORS headers and{" "}
+        <code>crossOrigin="anonymous"</code>.
       </p>
     </>
   );
