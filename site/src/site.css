@@ -272,6 +272,37 @@ code {
 .site-bar::after {
   background: linear-gradient(color-mix(in srgb, var(--bg) 78%, transparent), transparent);
 }
+/* On a phone the page goes on above the window's top, behind the clock and
+   Safari's own bar, and what's scrolled away is seen there again, plain: the
+   bar's haze ended in a hard line across the screen, the page clear above it.
+   Nothing stuck to the window can be drawn up there, only the page itself. So
+   the page keeps a sheet of its own colour over all of itself that's above the
+   window, and under the bar what's scrolled fades out whole into it.
+
+   The sheet is as tall as the page can scroll and hangs above the page's top;
+   scrolling brings it down by as much as is scrolled, so its foot is always at
+   the window's top. It never reaches below that, and adds nothing to scroll. */
+@supports (-webkit-touch-callout: none) and (animation-timeline: scroll()) {
+  .site::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    z-index: 4;
+    height: calc(100% - 100dvh);
+    background: var(--bg);
+    pointer-events: none;
+    animation: site-above linear both;
+    animation-timeline: scroll(root block);
+  }
+  .site-bar::after {
+    background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 86%, transparent) 22%, color-mix(in srgb, var(--bg) 58%, transparent) 62%, transparent);
+  }
+}
+@keyframes site-above {
+  to {
+    translate: 0 100%;
+  }
+}
 /* A column in the middle of the window, where the sidebar leaves it room to
    be: there, nothing on the page moves as the sidebar comes and goes, and
    none of its glass is drawn again for it. In a narrower window the sidebar

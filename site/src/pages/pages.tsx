@@ -57,6 +57,14 @@ export function Settings() {
         <code>data-theme="dark"</code> on any ancestor.
       </p>
       <Code>{`<html data-theme="dark">`}</Code>
+      <h2>Agent skill</h2>
+      <p>
+        Teach your coding agent to build with Glisse: which component to reach for, and how to compose and theme them.
+      </p>
+      <Code plain>npx skills add 0kzh/glisse</Code>
+      <p>
+        Then ask it for what you want, or call the skill by name: <code>/glisse make my app liquid glass</code>.
+      </p>
     </Page>
   );
 }
