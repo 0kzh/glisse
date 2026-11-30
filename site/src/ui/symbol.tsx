@@ -20,6 +20,13 @@ const SYMBOLS = {
       {dot(11.5, 6.6, 0.9)}
     </>
   ),
+  // A box, shut: the package.
+  package: (
+    <>
+      <path d="M9 2.500 15 5.750v6.500L9 15.500 3 12.250v-6.500z" />
+      <path d="M3 5.750 9 9l6-3.250M9 9v6.500" />
+    </>
+  ),
   // A slash in a key: what a skill is called with.
   slash: (
     <>

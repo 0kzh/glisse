@@ -159,15 +159,29 @@ code {
   align-items: center;
   text-decoration: none;
 }
-/* The version that's out, small at the name's top right corner. */
+/* The version that's out, small beside the name and level with its middle. */
 .brand-version {
-  align-self: flex-start;
-  margin: -1px 0 0 5px;
+  align-self: center;
+  margin: 1px 0 0 7px;
   color: var(--muted);
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+/* The package on npm, with the version that's there beside its box. */
+.site-package {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline-end: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.site-package > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
 /* The name (assets/glisse-wordmark.svg) as glass: pale on a dark ground, smoked on a
    light one, lit along the edges that face the light and the ones across from them. */

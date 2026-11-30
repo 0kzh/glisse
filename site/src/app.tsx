@@ -64,21 +64,19 @@ const github = (
   </svg>
 );
 
-const npm = (
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-    <path d="M1.763 0C.786 0 0 .786 0 1.763v20.474C0 23.214.786 24 1.763 24h20.474c.977 0 1.763-.786 1.763-1.763V1.763C24 .786 23.214 0 22.237 0zM5.130 5.323l13.837.019-.009 13.836h-3.464l.010-10.382h-3.456L12.040 19.170H5.113z" />
-  </svg>
-);
+/** What npm says the latest version is, asked once for everything that shows it. */
+let latest: Promise<string | null> | undefined;
 
 /** The version that's out: the one this site was built from, until npm says what the latest is. */
 function useVersion(): string {
   const [version, setVersion] = useState(__GLISSE_VERSION__);
   useEffect(() => {
     let wanted = true;
-    fetch("https://registry.npmjs.org/glisse/latest")
+    latest ??= fetch("https://registry.npmjs.org/glisse/latest")
       .then((answer) => (answer.ok ? answer.json() : null))
-      .then((latest: { version?: unknown } | null) => wanted && typeof latest?.version === "string" && setVersion(latest.version))
-      .catch(() => {});
+      .then((found: { version?: unknown } | null) => (typeof found?.version === "string" ? found.version : null))
+      .catch(() => null);
+    void latest.then((found) => wanted && found && setVersion(found));
     return () => {
       wanted = false;
     };
@@ -97,6 +95,7 @@ const titleOf = (path: string) => NAVIGATION.flatMap((section) => section.pages)
 function Bar() {
   const [theme, toggle] = useTheme();
   const path = usePath();
+  const version = useVersion();
   // A page says what it is in its own heading: the bar says it once that has
   // gone up under it, as a large title does on its way into a navigation bar.
   // Kept as the page it's true of, so a new page doesn't start with the last one's answer.
@@ -121,7 +120,17 @@ function Bar() {
         <ToolbarTitle key={path} className="site-title" data-named={named || undefined} aria-hidden={!named || undefined} title={titleOf(path) ?? "Glisse"} />,
         "spacer",
         [
-          { label: "npm", icon: npm, href: "https://www.npmjs.com/package/glisse", target: "_blank" },
+          {
+            label: `Glisse ${version} on npm`,
+            icon: (
+              <span className="site-package">
+                <Symbol name="package" />
+                {version}
+              </span>
+            ),
+            href: "https://www.npmjs.com/package/glisse",
+            target: "_blank",
+          },
           { label: "GitHub", icon: github, href: "https://github.com/0kzh/glisse", target: "_blank" },
           { label: `Use the ${theme === "dark" ? "light" : "dark"} theme`, icon: <Symbol name="halves" />, onSelect: toggle },
         ],
