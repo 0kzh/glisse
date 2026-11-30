@@ -1,10 +1,20 @@
 import { Glass } from "glisse";
+import type { CSSProperties } from "react";
+
+const card: CSSProperties = { borderRadius: 24, padding: "16px 18px", width: 150, textAlign: "start" };
+const note: CSSProperties = { marginTop: 2, fontSize: 12, opacity: 0.7 };
 
 export default function Example() {
   return (
-    <Glass style={{ padding: "18px 22px", borderRadius: 28, maxWidth: 280 }}>
-      <strong>Now playing</strong>
-      <p style={{ margin: "4px 0 0", opacity: 0.7 }}>Glass bends and frosts whatever is behind it.</p>
-    </Glass>
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
+      <Glass variant="regular" interactive style={card}>
+        <strong>Regular</strong>
+        <div style={note}>Frosts what's behind</div>
+      </Glass>
+      <Glass variant="clear" interactive style={card}>
+        <strong>Clear</strong>
+        <div style={note}>Lets it through</div>
+      </Glass>
+    </div>
   );
 }

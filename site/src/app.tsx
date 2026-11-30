@@ -64,6 +64,28 @@ const github = (
   </svg>
 );
 
+const npm = (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+    <path d="M1.763 0C.786 0 0 .786 0 1.763v20.474C0 23.214.786 24 1.763 24h20.474c.977 0 1.763-.786 1.763-1.763V1.763C24 .786 23.214 0 22.237 0zM5.130 5.323l13.837.019-.009 13.836h-3.464l.010-10.382h-3.456L12.040 19.170H5.113z" />
+  </svg>
+);
+
+/** The version that's out: the one this site was built from, until npm says what the latest is. */
+function useVersion(): string {
+  const [version, setVersion] = useState(__GLISSE_VERSION__);
+  useEffect(() => {
+    let wanted = true;
+    fetch("https://registry.npmjs.org/glisse/latest")
+      .then((answer) => (answer.ok ? answer.json() : null))
+      .then((latest: { version?: unknown } | null) => wanted && typeof latest?.version === "string" && setVersion(latest.version))
+      .catch(() => {});
+    return () => {
+      wanted = false;
+    };
+  }, []);
+  return version;
+}
+
 const NAVIGATION = SECTIONS.map((section) => ({
   title: section.title,
   pages: section.routes.map(({ path, title }) => ({ path, title })),
@@ -99,6 +121,7 @@ function Bar() {
         <ToolbarTitle key={path} className="site-title" data-named={named || undefined} aria-hidden={!named || undefined} title={titleOf(path) ?? "Glisse"} />,
         "spacer",
         [
+          { label: "npm", icon: npm, href: "https://www.npmjs.com/package/glisse", target: "_blank" },
           { label: "GitHub", icon: github, href: "https://github.com/0kzh/glisse", target: "_blank" },
           { label: `Use the ${theme === "dark" ? "light" : "dark"} theme`, icon: <Symbol name="halves" />, onSelect: toggle },
         ],
@@ -151,12 +174,14 @@ function Navigation() {
   const sections = NAVIGATION.map((section) => ({ ...section, pages: section.pages.filter((page) => page.title.toLowerCase().includes(found)) })).filter(
     (section) => section.pages.length,
   );
+  const version = useVersion();
   return (
     <Sidebar aria-label="Documentation" value={path}>
       <SidebarHeader>
         <div className="site-brand">
           <Link href="/" className="brand" aria-current={undefined}>
             <Wordmark />
+            <span className="brand-version">{version}</span>
           </Link>
           <SidebarTrigger />
         </div>

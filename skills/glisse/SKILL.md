@@ -130,6 +130,32 @@ These rules are **always enforced**. Each links to a file with Incorrect/Correct
 | Content scrolling under a bar | `ScrollArea` (`bar`, `foot`) |
 | Progress, known or not | `Progress` (bar), `Spinner` (indeterminate) |
 
+## Converting an existing UI
+
+Asked to turn an interface that already exists into Liquid Glass ("make my app liquid glass", "convert this page to Glisse"):
+
+1. Install `glisse`, and read the components the project has: its own, and any kit's (shadcn/ui, Radix, MUI, Headless UI).
+2. Replace each control with its Glisse counterpart from **Component Selection** above. Keep its state, handlers, labels and `aria-*`; rename the handlers (`onChange` → `onValueChange` / `onCheckedChange`, `onOpenChange` stays) and move option lists into `items`.
+3. Give glass something to be over: a picture, video or the page's own content behind bars, sheets and cards, marked with `data-glisse-backdrop`. Over a flat page, glass is only an outline.
+4. Remove what Glisse now does: the old components' classes and variants, hand-rolled blur and `backdrop-filter`, spinners in buttons, `z-index` on overlays, `dark:` overrides.
+5. Leave layout, routing, data and copy as they are. Convert a page at a time when the app is large, and say what was left unconverted and why.
+
+| From | To |
+| --- | --- |
+| Button, IconButton | `Button` (`variant="filled"` for the primary one; `icon`; `destructive`; `loading`) |
+| Input, Textarea-less text fields, search boxes | `Input`, `SearchField` |
+| Select, Dropdown (choose one) | `Select`, or `Combobox` when it filters as you type |
+| Switch, Toggle | `Switch`; Checkbox → `Checkbox`; RadioGroup → `RadioGroup` |
+| Tabs, ToggleGroup | `SegmentedControl`; bottom navigation → `TabBar` |
+| DropdownMenu | `Menu`; right-click menus → `ContextMenu` |
+| AlertDialog | `Dialog`; Dialog with a form → `Modal`; Drawer / bottom Sheet → `Sheet` |
+| Sidebar, side navigation | `Sidebar` and its parts, inside `SidebarProvider` |
+| Header bars, action bars | `Toolbar` + `ToolbarTitle`; what scrolls under them → `ScrollArea` |
+| Slider, number steppers, progress bars, spinners | `Slider`, `Stepper`, `Progress`, `Spinner` |
+| Card, Popover surface, panel | `Glass` |
+
+There is no Glisse `Textarea`, `Table`, `Tooltip`, `Popover`, `Accordion` or date picker: keep the project's own, and put it on `Glass` where it should be glass.
+
 ## Reference
 
 - [components.md](./components.md): every component's props, item types and parts.

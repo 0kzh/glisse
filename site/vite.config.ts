@@ -1,10 +1,13 @@
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite";
 
 // The site runs against the library's source, so a change to the glass shows here at once.
 export default defineConfig({
+  // The version of the library the site is built from, shown by its name until npm says what the latest is.
+  define: { __GLISSE_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version) },
   plugins: [
     react(),
     {

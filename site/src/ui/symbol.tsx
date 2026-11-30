@@ -20,6 +20,7 @@ const SYMBOLS = {
       {dot(11.5, 6.6, 0.9)}
     </>
   ),
+  spark: <path d="M9 2.500 10.600 7.400 15.500 9l-4.900 1.600L9 15.500l-1.600-4.900L2.500 9l4.900-1.600z" />,
   halves: (
     <>
       <path d={RING} />
@@ -158,6 +159,7 @@ export const SYMBOL_OF: Record<string, SymbolName> = {
   "/": "book",
   "/docs/installation": "download",
   "/docs/theming": "halves",
+  "/docs/skill": "spark",
   "/docs/components/glass": "drop",
   "/docs/components/button": "capsule",
   "/docs/components/switch": "toggle",

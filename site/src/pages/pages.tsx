@@ -5,6 +5,7 @@ import Lens from "../examples/lens";
 import { Code } from "../ui/code";
 import { Page, Props, type Prop } from "../ui/page";
 import type { WallpaperName } from "../backdrops/wallpaper";
+import { Link } from "../router";
 import { Preview, type Scene } from "../ui/preview";
 
 const modules = import.meta.glob<{ default: ComponentType }>("../examples/*.tsx", { eager: true });
@@ -94,11 +95,39 @@ export function Settings() {
       <Code>{`<html data-theme="dark">`}</Code>
       <h2>Agent skill</h2>
       <p>
-        Teach your coding agent to build with Glisse: which component to reach for, and how to compose and theme them.
+        Teach your coding agent to build with Glisse, or to turn the interface you have into Liquid Glass. See{" "}
+        <Link href="/docs/skill">Agent skill</Link>.
       </p>
       <Code plain>npx skills add 0kzh/glisse</Code>
+    </Page>
+  );
+}
+
+function Skill() {
+  return (
+    <Page title="Agent skill" lead="Teach your coding agent to build with Glisse, or to turn the interface you already have into Liquid Glass.">
+      <Code plain>npx skills add 0kzh/glisse</Code>
       <p>
-        Then ask it for what you want, or call the skill by name: <code>/glisse make my app liquid glass</code>.
+        It adds a skill named <code>glisse</code> to your project, for Claude Code, Cursor, Codex and other agents that read skills. The agent
+        uses it whenever the work involves Glisse; call it by name to be sure.
+      </p>
+      <h2>Convert an existing app</h2>
+      <p>In a project that already has an interface, built with shadcn/ui, Radix, MUI or components of your own, ask for it to be converted:</p>
+      <Code plain>/glisse make my app liquid glass</Code>
+      <ul>
+        <li>It installs Glisse and finds the controls you have: buttons, fields, selects, switches, tabs, dialogs, sheets, sidebars.</li>
+        <li>Each is replaced with its Glisse counterpart, keeping its state, its handlers and its labels.</li>
+        <li>Glass is given something to be over, a picture or the page's own content, marked so it bends in every browser.</li>
+        <li>Styling that Glisse takes the place of is removed; your layout and your logic are left as they are.</li>
+      </ul>
+      <p>
+        Name a part to convert only that: <code>/glisse convert the settings page</code>. Read the diff as you would any other change.
+      </p>
+      <h2>Build something new</h2>
+      <Code plain>/glisse build a settings sheet with a slider and two switches</Code>
+      <p>
+        The skill knows which component to reach for, how each is composed and controlled, how to theme them with <code>--lg-*</code> properties, and
+        the mistakes to avoid.
       </p>
     </Page>
   );
@@ -187,19 +216,16 @@ const COMPONENTS: Record<string, Doc> = {
     lead: "The material itself. Every other component is built on it.",
     usage: `import { Glass } from "glisse";\n\n<Glass style={{ borderRadius: 24, padding: 16 }}>…</Glass>`,
     examples: [
-      { name: "glass" },
+      {
+        name: "glass",
+        without: ["ventura", "ipad"],
+        text: "Regular frosts what's behind it; clear lets it through, for over pictures and video. These two are interactive: press one, and drag.",
+      },
       {
         name: "glass-lens",
         scene: "sky",
         title: "As a lens",
         text: "The glass takes its shape from its border radius. A circle is a lens: drag it, and set what it's made of.",
-      },
-      {
-        name: "glass-styles",
-        without: ["ventura", "ipad"],
-        title: "Styles",
-        text: "Regular frosts what's behind it; clear lets it through, for over pictures and video. Either can be interactive.",
-        height: 300,
       },
       {
         name: "glass-tint",
@@ -834,6 +860,7 @@ export const SECTIONS: { title: string; routes: Route[] }[] = [
       { path: "/", title: "Introduction", render: () => <Introduction /> },
       { path: "/docs/installation", title: "Installation", render: () => <Installation /> },
       { path: "/docs/theming", title: "Theming", render: () => <Theming /> },
+      { path: "/docs/skill", title: "Agent skill", render: () => <Skill /> },
     ],
   },
   {
