@@ -60,6 +60,10 @@ const CLOSE = 0.25;
 const FLICK = 0.4;
 // A press becomes a drag once it has moved this far.
 const SLOP = 4;
+// For this long after what it holds was last scrolled, in milliseconds, a
+// finger there doesn't drag the sheet: a scroll thrown to its top isn't
+// carried on into the sheet. As vaul's drawer.
+const SCROLL_LOCK = 100;
 // Settling of its own accord it doesn't overshoot; let go of, it has the
 // drag's force to spend, and springs a little past.
 const SETTLE = [380, 39] as const;
@@ -209,7 +213,10 @@ function Panel({
       spring.tune(stiffness, damping);
       spring.set(rests[at]!, false, velocity);
     };
-    let drag: { id: number; from: number; start: number; held: boolean; trail: [number, number][] } | null = null;
+    // `under` is what a finger that came down there would scroll, innermost first.
+    let drag: { id: number; from: number; start: number; held: boolean; trail: [number, number][]; under: Element[] } | null = null;
+    // When anything it holds was last scrolled.
+    let scrolledAt = -Infinity;
     const settle = (velocity?: number) => {
       leaving = !latest.current.open;
       // Held, it stays under the pointer: where it goes is settled on release.
@@ -255,11 +262,18 @@ function Panel({
       if (!event.isPrimary || event.button !== 0 || gone) return;
       const target = event.target as Element;
       if (target.closest("input, textarea, select, [contenteditable], [data-lg-no-drag]")) return;
-      // What it holds scrolls under a finger once it's at its tallest; the
-      // grabber and anything that doesn't scroll still drag it.
-      const scrolls = body.contains(target) && body.scrollHeight > body.clientHeight && "top" in panel.dataset;
-      if (scrolls && event.pointerType !== "mouse") return;
-      drag = { id: event.pointerId, from: y, start: event.clientY, held: false, trail: [] };
+      // What it holds scrolls under a finger once it's at its tallest, and
+      // anything of its own that scrolls does at any height: whether the
+      // finger scrolls it or drags the sheet is settled as it moves (see
+      // `claim`). A mouse doesn't scroll by dragging, so it drags the sheet,
+      // as the grabber and anything that doesn't scroll always do.
+      const under: Element[] = [];
+      if (event.pointerType !== "mouse") {
+        for (let box: Element | null = target; box && box !== panel; box = box.parentElement) {
+          if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)) under.push(box);
+        }
+      }
+      drag = { id: event.pointerId, from: y, start: event.clientY, held: false, trail: [], under };
       // Followed across the window: a drag up by the grabber leaves the
       // panel before it has moved far enough to be one.
       window.addEventListener("pointermove", move);
@@ -277,27 +291,47 @@ function Panel({
       window.removeEventListener("pointercancel", end);
     };
 
+    // Whether the press under way has become a drag of the sheet: it has once
+    // it's moved past the slop. A finger on something that scrolls is the
+    // exception, as on vaul's drawer: it drags the sheet only when it's drawn
+    // down from the very top of everything under it that scrolls, and not
+    // just after any of it was scrolled; any other way it's the scrolling's,
+    // and the sheet lets go of it.
+    const claim = (clientY: number, time: number): boolean => {
+      if (!drag) return false;
+      if (drag.held) return true;
+      const by = clientY - drag.start;
+      if (Math.abs(by) < SLOP) return false;
+      if (drag.under.length) {
+        const down = by > 0 && drag.under.every((box) => box.scrollTop <= 0) && time - scrolledAt > SCROLL_LOCK;
+        if (!down) {
+          drag = null;
+          unfollow();
+          return false;
+        }
+      }
+      drag.held = true;
+      // From the edge of the slop, not from wherever this move landed: a
+      // browser that reports a finger in big steps would leave the panel a
+      // whole step behind it.
+      drag.start += Math.sign(by) * SLOP;
+      drag.from = y;
+      spring.stop();
+      // Caught on its way out, it's asked back in, as it's caught on its way in.
+      if (leaving) {
+        leaving = false;
+        latest.current.ask(true);
+      }
+      panel.setPointerCapture(drag.id);
+      panel.dataset.dragging = "";
+      // A mouse that came down on text began selecting it before this was a drag.
+      getSelection()?.removeAllRanges();
+      return true;
+    };
+
     const move = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.id) return;
-      if (!drag.held) {
-        if (Math.abs(event.clientY - drag.start) < SLOP) return;
-        drag.held = true;
-        // From the edge of the slop, not from wherever this move landed: a
-        // browser that reports a finger in big steps would leave the panel a
-        // whole step behind it.
-        drag.start += Math.sign(event.clientY - drag.start) * SLOP;
-        drag.from = y;
-        spring.stop();
-        // Caught on its way out, it's asked back in, as it's caught on its way in.
-        if (leaving) {
-          leaving = false;
-          latest.current.ask(true);
-        }
-        panel.setPointerCapture(event.pointerId);
-        panel.dataset.dragging = "";
-        // A mouse that came down on text began selecting it before this was a drag.
-        getSelection()?.removeAllRanges();
-      }
+      if (!claim(event.clientY, event.timeStamp) || !drag) return;
       const top = rests[rests.length - 1]!;
       const low = rests[0]!;
       const room = Math.max(1, panel.offsetHeight);
@@ -356,6 +390,19 @@ function Panel({
       if (moved) setActiveSnapPoint?.(snapPoints?.[at] ?? null);
     };
 
+    // A finger that's dragging the sheet from something that scrolls mustn't
+    // scroll that too: a browser that starts to scroll takes the finger for
+    // itself, and the sheet hears no more of it. Only this can stop it, as
+    // touch-action can't say "not down from the top": each move of a finger
+    // the sheet has claimed is kept from scrolling.
+    const touch = (event: TouchEvent) => {
+      const finger = event.changedTouches[0];
+      if (finger && claim(finger.clientY, event.timeStamp) && event.cancelable) event.preventDefault();
+    };
+    const scrolled = (event: Event) => {
+      scrolledAt = event.timeStamp;
+    };
+
     const cancel = (event: Event) => {
       event.preventDefault();
       if (latest.current.dismissible && latest.current.open) latest.current.ask(false);
@@ -372,7 +419,9 @@ function Panel({
     const outside = () => latest.current.dismissible && latest.current.open && latest.current.ask(false);
 
     panel.addEventListener("pointerdown", down);
-
+    panel.addEventListener("touchmove", touch, { passive: false });
+    // Scrolling isn't heard of from above what scrolls, but on the way down to it.
+    panel.addEventListener("scroll", scrolled, { capture: true, passive: true });
     panel.addEventListener("dragstart", held);
     root.addEventListener("cancel", cancel);
     root.addEventListener("close", shut);
@@ -385,6 +434,8 @@ function Panel({
       sized.disconnect();
       window.removeEventListener("resize", fit);
       panel.removeEventListener("pointerdown", down);
+      panel.removeEventListener("touchmove", touch);
+      panel.removeEventListener("scroll", scrolled, { capture: true });
       panel.removeEventListener("dragstart", held);
       unfollow();
       root.removeEventListener("cancel", cancel);

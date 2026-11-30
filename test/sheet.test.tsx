@@ -392,6 +392,123 @@ test("as it opens, the focus isn't given to its grabber, which takes it after", 
   shown.mockRestore();
 });
 
+// What the sheet holds, made to scroll: taller than its box, which jsdom doesn't lay out or style.
+function scrolling() {
+  const body = document.querySelector<HTMLElement>(".lg-sheet-body")!;
+  vi.spyOn(body, "scrollHeight", "get").mockReturnValue(2000);
+  vi.spyOn(body, "clientHeight", "get").mockReturnValue(500);
+  const styled = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const style = styled(element, pseudo);
+    return element === body ? ({ ...style, overflowY: "auto" } as CSSStyleDeclaration) : style;
+  });
+  return body;
+}
+// A finger's move, as the browser asks whether it may scroll: whether the sheet said no.
+const refused = (on: Element, clientY: number) => {
+  const event = new Event("touchmove", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "changedTouches", { value: [{ clientY }] });
+  on.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+test("a finger drawn down from the top of what scrolls drags the sheet, and keeps it from scrolling", async () => {
+  const onOpenChange = vi.fn();
+  render(
+    <Sheet aria-label="Places" open onOpenChange={onOpenChange}>
+      <p>Place 1</p>
+    </Sheet>,
+  );
+  await settle();
+  scrolling();
+  const place = screen.getByText("Place 1");
+
+  fireEvent.pointerDown(place, { pointerId: 1, isPrimary: true, button: 0, pointerType: "touch", clientY: 100 });
+  // Not yet past the slop: it's left to the browser.
+  expect(refused(place, 102)).toBe(false);
+  fireEvent.pointerMove(window, { pointerId: 1, clientY: 110 });
+  expect(panel().hasAttribute("data-dragging")).toBe(true);
+  expect(refused(place, 110)).toBe(true);
+  fireEvent.pointerMove(window, { pointerId: 1, clientY: 140 });
+  // 40 px under the finger, less the 4 it takes to know it for a drag.
+  expect(panel().style.transform).toBe("translateY(36px)");
+  expect(refused(place, 140)).toBe(true);
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  fireEvent.pointerUp(window, { pointerId: 1, clientY: 140 });
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  vi.restoreAllMocks();
+});
+
+test("a finger on what scrolls scrolls it, when it's drawn up, or down from anywhere but its top, or just after a scroll", async () => {
+  render(
+    <Sheet aria-label="Places" open>
+      <p>Place 1</p>
+    </Sheet>,
+  );
+  await settle();
+  const body = scrolling();
+  const place = screen.getByText("Place 1");
+  const still = () => {
+    expect(panel().hasAttribute("data-dragging")).toBe(false);
+    expect(panel().style.transform).toBe("translateY(0px)");
+  };
+
+  // Drawn up from its top: that scrolls it down.
+  fireEvent.pointerDown(place, { pointerId: 1, isPrimary: true, button: 0, pointerType: "touch", clientY: 100 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientY: 80 });
+  expect(refused(place, 80)).toBe(false);
+  // And the sheet has let go of the finger: it doesn't take it back when it comes down again.
+  fireEvent.pointerMove(window, { pointerId: 1, clientY: 140 });
+  still();
+  fireEvent.pointerCancel(window, { pointerId: 1 });
+
+  // Drawn down with some of it scrolled away above: that scrolls it back.
+  body.scrollTop = 50;
+  fireEvent.pointerDown(place, { pointerId: 2, isPrimary: true, button: 0, pointerType: "touch", clientY: 100 });
+  fireEvent.pointerMove(window, { pointerId: 2, clientY: 130 });
+  expect(refused(place, 130)).toBe(false);
+  still();
+  fireEvent.pointerCancel(window, { pointerId: 2 });
+
+  // Back at its top, but scrolled there a moment ago.
+  body.scrollTop = 0;
+  const scroll = new Event("scroll");
+  body.dispatchEvent(scroll);
+  const down = new PointerEvent("pointerdown", { pointerId: 3, isPrimary: true, button: 0, pointerType: "touch", clientY: 100, bubbles: true });
+  place.dispatchEvent(down);
+  const soon = new PointerEvent("pointermove", { pointerId: 3, clientY: 130, bubbles: true });
+  Object.defineProperty(soon, "timeStamp", { value: scroll.timeStamp + 50 });
+  window.dispatchEvent(soon);
+  still();
+  fireEvent.pointerCancel(window, { pointerId: 3 });
+
+  // And a while after, it drags.
+  place.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 4, isPrimary: true, button: 0, pointerType: "touch", clientY: 100, bubbles: true }));
+  const later = new PointerEvent("pointermove", { pointerId: 4, clientY: 130, bubbles: true });
+  Object.defineProperty(later, "timeStamp", { value: scroll.timeStamp + 500 });
+  act(() => void window.dispatchEvent(later));
+  expect(panel().hasAttribute("data-dragging")).toBe(true);
+  fireEvent.pointerUp(window, { pointerId: 4, clientY: 130 });
+  vi.restoreAllMocks();
+});
+
+test("a mouse on what scrolls drags the sheet whichever way it goes", async () => {
+  render(
+    <Sheet aria-label="Places" open>
+      <p>Place 1</p>
+    </Sheet>,
+  );
+  await settle();
+  scrolling().scrollTop = 50;
+  const place = screen.getByText("Place 1");
+  fireEvent.pointerDown(place, { pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse", clientY: 100 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientY: 130 });
+  expect(panel().hasAttribute("data-dragging")).toBe(true);
+  expect(panel().style.transform).toBe("translateY(26px)");
+  fireEvent.pointerUp(window, { pointerId: 1, clientY: 130 });
+  vi.restoreAllMocks();
+});
+
 test("a panel that hangs below the window's edge rests by what of it can be seen", async () => {
   // A window 800 tall; the panel's box runs 96 past its bottom edge.
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(696);
