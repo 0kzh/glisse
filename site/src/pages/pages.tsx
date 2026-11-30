@@ -36,14 +36,11 @@ const LENS = [
 ] as const;
 type LensSettings = Record<(typeof LENS)[number]["name"], number>;
 
-function Introduction() {
+/** A lens to drag about over a picture, under the sliders that set what it's made of. */
+function LensDemo({ height = 420 }: { height?: number }) {
   const [lens, setLens] = useState(() => Object.fromEntries(LENS.map((setting) => [setting.name, setting.from])) as LensSettings);
   return (
-    <Page
-      title="Introduction"
-      lead="Glisse is Apple's Liquid Glass for the web: React components whose glass bends, frosts and lights what's behind it, in Chrome and Safari."
-    >
-      <Example name="tab-bar" scene="ventura" without={["sonoma", "ipad", "sky"]} height={300} />
+    <>
       <div className="lens-settings" role="group" aria-label="Lens">
         {LENS.map(({ name, label, min, max, step, places }) => (
           <div key={name}>
@@ -55,9 +52,21 @@ function Introduction() {
           </div>
         ))}
       </div>
-      <Preview code={sources["../examples/lens.tsx"]!} scene="sky" height={420}>
+      <Preview code={sources["../examples/lens.tsx"]!} scene="sky" height={height}>
         <Lens {...lens} />
       </Preview>
+    </>
+  );
+}
+
+function Introduction() {
+  return (
+    <Page
+      title="Introduction"
+      lead="Glisse is Apple's Liquid Glass for the web: React components whose glass bends, frosts and lights what's behind it, in Chrome and Safari."
+    >
+      <Example name="tab-bar" scene="ventura" without={["sonoma", "ipad", "sky"]} height={300} />
+      <LensDemo />
     </Page>
   );
 }
@@ -183,7 +192,7 @@ const COMPONENTS: Record<string, Doc> = {
         name: "glass-lens",
         scene: "sky",
         title: "As a lens",
-        text: "The glass takes its shape from its border radius. A circle is a lens.",
+        text: "The glass takes its shape from its border radius. A circle is a lens: drag it, and set what it's made of.",
       },
       {
         name: "glass-styles",
@@ -791,7 +800,12 @@ function Component({ doc }: { doc: Doc }) {
         <section key={example.name}>
           {example.title && <h2>{example.title}</h2>}
           {example.text && <p>{example.text}</p>}
-          <Example name={example.name} scene={example.scene} without={example.without} height={example.height} bleed={example.bleed} />
+          {/* The Glass page's lens is the one to play with: the sliders set it. */}
+          {example.name === "glass-lens" ? (
+            <LensDemo height={example.height ?? 360} />
+          ) : (
+            <Example name={example.name} scene={example.scene} without={example.without} height={example.height} bleed={example.bleed} />
+          )}
           {index === 0 && (
             <>
               <h2>Usage</h2>

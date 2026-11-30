@@ -805,6 +805,9 @@ code {
   gap: 6px 28px;
   margin: 28px 0 16px;
 }
+.page p + .lens-settings {
+  margin-top: 16px;
+}
 .lens-settings > div > span {
   display: flex;
   justify-content: space-between;
