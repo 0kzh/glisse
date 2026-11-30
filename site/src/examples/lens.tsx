@@ -17,7 +17,8 @@ function useLift(held: boolean) {
   return lift;
 }
 
-export default function Example() {
+/** A lens: `Glass` set to bend all the way to its middle. Each of these is one of its custom properties. */
+export default function Example({ size = 150, depth = 0.55, bend = 1.7, dispersion = 1.4, zoom = 1.29, blur = 0 }) {
   const [held, setHeld] = useState(false);
   const [at, setAt] = useState({ x: 0, y: 0 });
   const grab = useRef({ x: 0, y: 0 });
@@ -30,8 +31,8 @@ export default function Example() {
       aria-label="Lens. Move it with the arrow keys."
       style={
         {
-          width: 150,
-          height: 150,
+          width: size,
+          height: size,
           borderRadius: "50%",
           cursor: held ? "grabbing" : "grab",
           touchAction: "none",
@@ -39,11 +40,11 @@ export default function Example() {
           scale: held ? 1.06 : 1,
           transition: "scale 0.45s cubic-bezier(0.3, 1.4, 0.5, 1)",
           // A dome: it bends all the way to its middle, hardly frosts, and magnifies more while held.
-          "--lg-glass-depth": 0.55,
-          "--lg-glass-bend": 1.7,
-          "--lg-glass-dispersion": 1.4,
-          "--lg-glass-zoom": 1.29 + 0.16 * lift,
-          "--lg-blur": "0px",
+          "--lg-glass-depth": depth,
+          "--lg-glass-bend": bend,
+          "--lg-glass-dispersion": dispersion,
+          "--lg-glass-zoom": zoom + 0.16 * lift,
+          "--lg-blur": `${blur}px`,
           "--lg-filter": "saturate(1)",
           "--lg-glass": "rgb(255 255 255 / 0.03)",
           "--lg-rim-shine": held ? 1 : 0.8,

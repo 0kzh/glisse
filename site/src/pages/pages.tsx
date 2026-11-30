@@ -1,5 +1,7 @@
-import type { ComponentType, ReactNode } from "react";
+import { Slider } from "glisse";
+import { useState, type ComponentType, type ReactNode } from "react";
 
+import Lens from "../examples/lens";
 import { Code } from "../ui/code";
 import { Page, Props, type Prop } from "../ui/page";
 import type { WallpaperName } from "../backdrops/wallpaper";
@@ -23,15 +25,39 @@ const NATIVE = (element: string): Prop => ({
   description: "Everything else is passed to the element, including className, style and ref.",
 });
 
+// What the first page's lens is made of, each set by a slider: its size, and five of Glass's custom properties (see Theming).
+const LENS = [
+  { name: "size", label: "Size", min: 80, max: 240, step: 2, from: 150, places: 0 },
+  { name: "depth", label: "Depth", min: 0.05, max: 1, step: 0.01, from: 0.55, places: 2 },
+  { name: "bend", label: "Bend", min: -1, max: 3, step: 0.05, from: 1.7, places: 2 },
+  { name: "dispersion", label: "Dispersion", min: 0, max: 3, step: 0.05, from: 1.4, places: 2 },
+  { name: "zoom", label: "Zoom", min: 1, max: 2, step: 0.01, from: 1.29, places: 2 },
+  { name: "blur", label: "Frost", min: 0, max: 12, step: 0.5, from: 0, places: 1 },
+] as const;
+type LensSettings = Record<(typeof LENS)[number]["name"], number>;
+
 function Introduction() {
+  const [lens, setLens] = useState(() => Object.fromEntries(LENS.map((setting) => [setting.name, setting.from])) as LensSettings);
   return (
     <Page
       title="Introduction"
       lead="Glisse is Apple's Liquid Glass for the web: React components whose glass bends, frosts and lights what's behind it, in Chrome and Safari."
     >
       <Example name="tab-bar" scene="ventura" without={["sonoma", "ipad", "sky"]} height={300} />
-      <p>Drag the lens. Hold it and it grows.</p>
-      <Example name="lens" scene="sky" height={420} />
+      <div className="lens-settings" role="group" aria-label="Lens">
+        {LENS.map(({ name, label, min, max, step, places }) => (
+          <div key={name}>
+            <span>
+              {label}
+              <output>{lens[name].toFixed(places)}</output>
+            </span>
+            <Slider aria-label={label} min={min} max={max} step={step} value={lens[name]} onValueChange={(value) => setLens((now) => ({ ...now, [name]: value }))} />
+          </div>
+        ))}
+      </div>
+      <Preview code={sources["../examples/lens.tsx"]!} scene="sky" height={420}>
+        <Lens {...lens} />
+      </Preview>
     </Page>
   );
 }
@@ -185,7 +211,10 @@ const COMPONENTS: Record<string, Doc> = {
     title: "Button",
     lead: "A button of glass, or filled with the accent colour for the primary action.",
     usage: `import { Button } from "glisse";\n\n<Button variant="filled">Continue</Button>`,
-    examples: [{ name: "button", without: ["ipad"] }, { name: "button-icon", title: "With an icon", text: "An icon alone makes the button a circle." }],
+    examples: [
+      { name: "button", scene: "plain", without: ["ipad"] },
+      { name: "button-icon", title: "With an icon", text: "An icon alone makes the button a circle.", scene: "plain" },
+    ],
     props: [
       { name: "variant", type: `"glass" | "filled"`, default: `"glass"`, description: "Clear glass, or filled with the accent colour." },
       { name: "icon", type: "ReactNode", description: "Shown before the label." },

@@ -828,6 +828,32 @@ code {
   }
 }
 
+/* The first page's lens is set by sliders: three across, two on a phone, each
+   under its name and what it's set to. */
+.lens-settings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 28px;
+  margin: 28px 0 16px;
+}
+.lens-settings > div > span {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 500;
+}
+.lens-settings output {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .lens-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+}
+
 .lens:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 3px;
