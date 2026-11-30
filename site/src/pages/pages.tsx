@@ -306,13 +306,6 @@ const COMPONENTS: Record<string, Doc> = {
         height: 220,
       },
       {
-        name: "sheet-fade",
-        title: "Dimming from a snap point",
-        text: "fadeFromIndex sets the snap point the page behind dims from.",
-        scene: "plain",
-        height: 220,
-      },
-      {
         name: "sheet-full-width",
         title: "Full width",
         text: "fullWidth spans the bottom edge.",
