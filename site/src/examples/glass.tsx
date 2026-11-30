@@ -1,7 +1,7 @@
 import { Glass } from "glisse";
 import type { CSSProperties } from "react";
 
-const card: CSSProperties = { borderRadius: 24, padding: "16px 18px", width: 150, textAlign: "start" };
+const card: CSSProperties = { borderRadius: 24, padding: "16px 18px", width: 132, textAlign: "start" };
 const note: CSSProperties = { marginTop: 2, fontSize: 12, opacity: 0.7 };
 
 export default function Example() {
@@ -9,11 +9,15 @@ export default function Example() {
     <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
       <Glass variant="regular" interactive style={card}>
         <strong>Regular</strong>
-        <div style={note}>Frosts what's behind</div>
+        <div style={note}>Frosted</div>
       </Glass>
       <Glass variant="clear" interactive style={card}>
         <strong>Clear</strong>
-        <div style={note}>Lets it through</div>
+        <div style={note}>See-through</div>
+      </Glass>
+      <Glass interactive style={card}>
+        <strong>Default</strong>
+        <div style={note}>For controls</div>
       </Glass>
     </div>
   );

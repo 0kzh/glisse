@@ -226,7 +226,7 @@ const COMPONENTS: Record<string, Doc> = {
       {
         name: "glass",
         without: ["ventura", "ipad"],
-        text: "Regular frosts what's behind it; clear lets it through, for over pictures and video. These two are interactive: press one, and drag.",
+        text: "Regular frosts what's behind it. Clear lets it through, for over pictures and video. With no variant, it's the glass the controls are made of. Press one, and drag.",
       },
       {
         name: "glass-lens",
