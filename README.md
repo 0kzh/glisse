@@ -4,7 +4,7 @@ https://github.com/user-attachments/assets/a970f7fb-32fb-4275-9726-012861f1c5cf
 
 ## Usage
 
-To start using the library, install it in your project:
+Glisse is on [npm](https://www.npmjs.com/package/glisse). To start using the library, install it in your project:
 
 ```bash
 npm install glisse
