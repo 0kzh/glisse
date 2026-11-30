@@ -47,6 +47,7 @@
    they're mixed into it; on glass that frosts the page they're laid over it. */
 :where(:root, [data-theme="light"]) {
   --lg-field-glass: rgb(252 252 252 / 0.5);
+  --lg-field-glass-active: rgb(236 236 240 / 0.8);
   --lg-field-saturate: 1.95;
   --lg-field-gain: 1;
   --lg-field-shine: 0.5;
@@ -69,6 +70,7 @@
 :where([data-theme="dark"]) {
   --lg-foreground: rgb(255 255 255);
   --lg-field-glass: rgb(110 110 110 / 0.35);
+  --lg-field-glass-active: rgb(150 150 150 / 0.4);
   --lg-field-saturate: 1.7;
   --lg-field-gain: 1.1;
   --lg-field-shine: 0.27;
@@ -122,6 +124,7 @@
   :where(:root:not([data-theme="light"])) {
     --lg-foreground: rgb(255 255 255);
     --lg-field-glass: rgb(110 110 110 / 0.35);
+    --lg-field-glass-active: rgb(150 150 150 / 0.4);
     --lg-field-saturate: 1.7;
     --lg-field-gain: 1.1;
     --lg-field-shine: 0.27;
@@ -345,6 +348,24 @@
   user-select: none;
   -webkit-user-select: none;
   transition: background-color 200ms ease;
+  --lg-glass: var(--lg-field-glass);
+  --lg-glass-active: var(--lg-field-glass-active);
+  --lg-saturate: var(--lg-field-saturate);
+  --lg-gain: var(--lg-field-gain);
+  --lg-rim-shine: var(--lg-field-shine);
+  --lg-rim-lit: along;
+}
+
+/* A button is of the field's glass (see Input), as a pop-up button and a
+   toolbar's groups are: its rim lit along the top and bottom, and its faint
+   hairline outside. Filled or tinted, it keeps its colour under them. */
+.lg-button.lg-glass[data-rim] {
+  box-shadow:
+    inset 0 4px 10px var(--lg-field-inner),
+    0 0 0 0.5px var(--lg-field-outline),
+    1.5px 0 0 -0.5px var(--lg-field-shade),
+    -1.5px 0 0 -0.5px var(--lg-field-shade),
+    0 1px 3px var(--lg-drop);
 }
 
 .lg-button[data-icon] {
@@ -360,6 +381,13 @@
   flex: none;
   width: 20px;
   height: 20px;
+}
+
+/* A tint colours a glass button's label, not its glass, which a pane of
+   tinted glass takes (see .lg-glass[data-tint]): the label would be lost on
+   it. Before what a press, the pointer and a fill set, which come after. */
+.lg-button[data-tint] {
+  background-color: var(--lg-glass);
 }
 
 /* Lights up at once when pressed, as on iOS, and fades on release. */
@@ -393,21 +421,30 @@
   color: #fff;
 }
 
-.lg-button[data-variant="filled"],
-.lg-button[data-variant="filled"]:disabled {
+/* One that deletes is of red glass, its label white: tinted as a pane of
+   glass is (see .lg-glass[data-tint]), so it still shows what's behind it,
+   where a filled one is the colour alone. It answers the pointer as a filled
+   one does. */
+.lg-button[data-destructive]:not([data-variant="filled"]) {
+  --lg-button-fill: color-mix(in srgb, var(--lg-tint) 86%, transparent);
+  color: #fff;
+}
+
+.lg-button:is([data-variant="filled"], [data-destructive]),
+.lg-button:is([data-variant="filled"], [data-destructive]):disabled {
   background-color: var(--lg-button-fill);
 }
 
-.lg-button[data-variant="filled"]:is(:active, [data-pressed]) {
+.lg-button:is([data-variant="filled"], [data-destructive]):is(:active, [data-pressed]) {
   background-color: color-mix(in srgb, var(--lg-button-fill) 85%, #000);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .lg-button[data-variant="filled"]:hover {
+  .lg-button:is([data-variant="filled"], [data-destructive]):hover {
     background-color: color-mix(in srgb, var(--lg-button-fill) 88%, #fff);
   }
 
-  .lg-button[data-variant="filled"]:hover:is(:active, [data-pressed]) {
+  .lg-button:is([data-variant="filled"], [data-destructive]):hover:is(:active, [data-pressed]) {
     background-color: color-mix(in srgb, var(--lg-button-fill) 85%, #000);
   }
 }
@@ -436,11 +473,11 @@
   cursor: default;
 }
 
-.lg-button.lg-button[data-loading]:not([data-variant="filled"]) {
+.lg-button.lg-button[data-loading]:not([data-variant="filled"], [data-destructive]) {
   background-color: var(--lg-glass);
 }
 
-.lg-button.lg-button[data-loading][data-variant="filled"] {
+.lg-button.lg-button[data-loading]:is([data-variant="filled"], [data-destructive]) {
   background-color: var(--lg-button-fill);
 }
 

@@ -23,9 +23,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: ReactNode;
   /** `glass` is clear; `filled` fills it with the accent colour, for the primary action. */
   variant?: "glass" | "filled";
-  /** Marks an action that deletes or can't be undone. Shorthand for a red `tint`. */
+  /** Marks an action that deletes or can't be undone: red glass, with a white label. */
   destructive?: boolean;
-  /** Any CSS colour. Tints a glass button's label, or a filled button's fill. */
+  /** Any CSS colour. Tints a glass button's label, a filled button's fill, or a destructive button's glass. */
   tint?: string;
   /** Whether it's busy with what it was pressed for. A Spinner takes its icon's place; it keeps its look and its focus, and takes no presses. */
   loading?: boolean;

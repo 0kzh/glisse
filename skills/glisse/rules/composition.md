@@ -155,7 +155,7 @@ import Link from "next/link";
 ## Buttons: filled, destructive, loading, icon
 
 - `variant="filled"` is for the one primary action in a view. Everything else is the default `glass`.
-- `destructive` marks an action that deletes or can't be undone (a red tint).
+- `destructive` marks an action that deletes or can't be undone (red glass, with a white label).
 - `loading` swaps the icon for a `Spinner`, keeps the button's look and focus, and ignores presses.
 - `icon` with no children makes a circular icon button. Give it an `aria-label`.
 
