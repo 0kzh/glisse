@@ -1,10 +1,11 @@
 import { Slider } from "glisse";
 import { useState, type ComponentType, type ReactNode } from "react";
 
+import Captioned from "../examples/backdrop";
 import Lens from "../examples/lens";
 import { Code } from "../ui/code";
 import { Page, Props, type Prop } from "../ui/page";
-import type { WallpaperName } from "../backdrops/wallpaper";
+import { WALLPAPERS, type WallpaperName } from "../backdrops/wallpaper";
 import { Link } from "../router";
 import { Preview, type Scene } from "../ui/preview";
 
@@ -139,12 +140,18 @@ function Backdrops() {
     <>
       <h2 id="backdrops">Backdrops</h2>
       <p>
-        Add <code>data-glisse-backdrop</code> to the image, video, canvas or container behind your glass, and glass above it bends it
-        in every browser. With nothing marked, Chromium bends the live page and other browsers keep the frost and the lit rim.
+        Only Chromium can bend the live page behind an element. For glass to bend what's behind it in Safari and Firefox too, say what that is: add{" "}
+        <code>data-glisse-backdrop</code> to the image, video, canvas or container under your glass.
       </p>
-      <Example name="backdrop" height={120} scene="plain" without={["ipad"]} />
+      {/* The picture is the example's own, so it's shown over the plain page alone. */}
+      <Preview code={sources["../examples/backdrop.tsx"]!} scene="plain" without={["ventura", "sonoma", "ipad", "sky"]} height={320}>
+        <div data-theme="dark" style={{ display: "contents" }}>
+          <Captioned photo={WALLPAPERS.sky.src} />
+        </div>
+      </Preview>
       <p>
-        Serve images and video from your own origin, or with CORS headers and <code>crossOrigin="anonymous"</code>.
+        With nothing marked, glass still frosts and keeps its lit rim in those browsers; it just doesn't bend. Serve marked images and video from your
+        own origin, or with CORS headers and <code>crossOrigin="anonymous"</code>, so Glisse can read them.
       </p>
     </>
   );
