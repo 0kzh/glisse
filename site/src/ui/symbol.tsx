@@ -20,7 +20,13 @@ const SYMBOLS = {
       {dot(11.5, 6.6, 0.9)}
     </>
   ),
-  spark: <path d="M9 2.500 10.600 7.400 15.500 9l-4.900 1.600L9 15.500l-1.600-4.900L2.500 9l4.900-1.600z" />,
+  // A slash in a key: what a skill is called with.
+  slash: (
+    <>
+      <path d="M5.500 3h7A2.500 2.500 0 0 1 15 5.500v7a2.500 2.500 0 0 1-2.500 2.500h-7A2.500 2.500 0 0 1 3 12.500v-7A2.500 2.500 0 0 1 5.500 3z" />
+      <path d="M10.500 6 7.500 12" />
+    </>
+  ),
   halves: (
     <>
       <path d={RING} />
@@ -159,7 +165,7 @@ export const SYMBOL_OF: Record<string, SymbolName> = {
   "/": "book",
   "/docs/installation": "download",
   "/docs/theming": "halves",
-  "/docs/skill": "spark",
+  "/docs/skill": "slash",
   "/docs/components/glass": "drop",
   "/docs/components/button": "capsule",
   "/docs/components/switch": "toggle",
