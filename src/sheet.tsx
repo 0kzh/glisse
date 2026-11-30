@@ -125,7 +125,16 @@ function Panel({
     const panel = panelRef.current!;
     const scrim = scrimRef.current!;
     const body = bodyRef.current!;
-    if (!ahead && !root.open) root.showModal();
+    if (!ahead && !root.open) {
+      // A dialog gives the focus, as it opens, to the first thing in it that takes it. Where that would be the grabber,
+      // which is there to be dragged, the sheet opened with a ring round its grabber. The grabber is passed over for
+      // that moment: the focus goes to what the sheet holds, or to the sheet itself, as it does in one with no heights
+      // to move between, and the grabber is a Tab away as before.
+      const grabber = panel.querySelector<HTMLButtonElement>(":scope > button.lg-sheet-handle");
+      if (grabber) grabber.disabled = true;
+      root.showModal();
+      if (grabber) grabber.disabled = false;
+    }
 
     // Where the panel sits, in pixels down from its tallest: `rests` holds
     // each snap point's place, lowest first, and `closed` is out of sight.

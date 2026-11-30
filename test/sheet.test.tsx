@@ -374,6 +374,24 @@ test("with fadeFromIndex the page behind stays clear below that snap point, and 
   vi.restoreAllMocks();
 });
 
+test("as it opens, the focus isn't given to its grabber, which takes it after", async () => {
+  let passedOver: boolean | undefined;
+  const shown = vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) {
+    passedOver = this.querySelector<HTMLButtonElement>("button.lg-sheet-handle")?.disabled;
+    this.setAttribute("open", "");
+  });
+  render(
+    <Sheet aria-label="Places" open snapPoints={["200px", "600px"]}>
+      Places
+    </Sheet>,
+  );
+  await settle();
+  expect(shown).toHaveBeenCalled();
+  expect(passedOver).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Resize" }).disabled).toBe(false);
+  shown.mockRestore();
+});
+
 test("a panel that hangs below the window's edge rests by what of it can be seen", async () => {
   // A window 800 tall; the panel's box runs 96 past its bottom edge.
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(696);
