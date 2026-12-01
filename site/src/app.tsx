@@ -84,6 +84,47 @@ function useVersion(): string {
   return version;
 }
 
+/** How many stars GitHub says the library has, asked once for everything that shows it. */
+let starred: Promise<number | null> | undefined;
+
+/** The stars as last heard, kept so a visitor back again sees them at once. */
+function remembered(): number | null {
+  try {
+    const kept = Number(localStorage.getItem("glisse-stars"));
+    return Number.isInteger(kept) && kept > 0 ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The library's stars on GitHub: none until GitHub says, or if it won't, as when it's been asked too often. */
+function useStars(): number | null {
+  const [stars, setStars] = useState(remembered);
+  useEffect(() => {
+    let wanted = true;
+    starred ??= fetch("https://api.github.com/repos/0kzh/glisse")
+      .then((answer) => (answer.ok ? answer.json() : null))
+      .then((found: { stargazers_count?: unknown } | null) => (typeof found?.stargazers_count === "number" ? found.stargazers_count : null))
+      .catch(() => null);
+    void starred.then((found) => {
+      if (found === null) return;
+      try {
+        localStorage.setItem("glisse-stars", String(found));
+      } catch {
+        // Private browsing: they're asked for again next time.
+      }
+      if (wanted) setStars(found);
+    });
+    return () => {
+      wanted = false;
+    };
+  }, []);
+  return stars;
+}
+
+// As GitHub writes a count: 987, 1.2k, 15k.
+const briefly = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
 const NAVIGATION = SECTIONS.map((section) => ({
   title: section.title,
   pages: section.routes.map(({ path, title }) => ({ path, title })),
@@ -96,6 +137,7 @@ function Bar() {
   const [theme, toggle] = useTheme();
   const path = usePath();
   const version = useVersion();
+  const stars = useStars();
   // A page says what it is in its own heading: the bar says it once that has
   // gone up under it, as a large title does on its way into a navigation bar.
   // Kept as the page it's true of, so a new page doesn't start with the last one's answer.
@@ -131,7 +173,20 @@ function Bar() {
             href: "https://www.npmjs.com/package/glisse",
             target: "_blank",
           },
-          { label: "GitHub", icon: github, href: "https://github.com/0kzh/glisse", target: "_blank" },
+          {
+            label: stars === null ? "GitHub" : `GitHub, ${stars.toLocaleString("en")} stars`,
+            icon:
+              stars === null ? (
+                github
+              ) : (
+                <span className="site-stars">
+                  {github}
+                  {briefly.format(stars).toLowerCase()}
+                </span>
+              ),
+            href: "https://github.com/0kzh/glisse",
+            target: "_blank",
+          },
           { label: `Use the ${theme === "dark" ? "light" : "dark"} theme`, icon: <Symbol name="halves" />, onSelect: toggle },
         ],
       ]}

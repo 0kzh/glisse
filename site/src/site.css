@@ -170,7 +170,8 @@ code {
   font-variant-numeric: tabular-nums;
 }
 /* The package on npm, with the version that's there beside its box. */
-.site-package {
+.site-package,
+.site-stars {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -178,7 +179,8 @@ code {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.site-package > svg {
+.site-package > svg,
+.site-stars > svg {
   flex: none;
   width: 18px;
   height: 18px;
