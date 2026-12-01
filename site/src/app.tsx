@@ -268,7 +268,8 @@ function Content() {
 export function App() {
   return (
     <Router>
-      <SidebarProvider className="site" breakpoint={860}>
+      {/* ⌘/ or Ctrl+/ shows and hides the sidebar: / alone is the search's. */}
+      <SidebarProvider className="site" breakpoint={860} shortcut="/">
         <Navigation />
         <SidebarInset>
           <Bar />
