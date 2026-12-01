@@ -19,6 +19,14 @@ const TOUCH: Feel = { grow: 15, press: [515, 27.3], release: [250, 11.8] };
 
 const STEPS = 20;
 
+/**
+ * Whether a drag stretches pressed glass along its way, squashes it across
+ * and pulls it after the pointer. `--lg-press-stretch: none` keeps it its
+ * shape and where it is. Read off the glass as it's pressed, so it can be
+ * set on the glass or on anything above it.
+ */
+export const stretches = (el: Element): boolean => getComputedStyle(el).getPropertyValue("--lg-press-stretch").trim() !== "none";
+
 /** A key's press shows for at least this long, in ms: Enter has done its work before the key is up. */
 const HELD = 120;
 
@@ -40,7 +48,7 @@ export function usePress(ref: RefObject<HTMLElement | null>, active = true): voi
       }),
     );
 
-    let pointer: { id: number; x: number; y: number; box: DOMRect; feel: Feel } | null = null;
+    let pointer: { id: number; x: number; y: number; box: DOMRect; feel: Feel; stretches: boolean } | null = null;
 
     const target = (next: number[], [stiffness, damping]: readonly [number, number]) => {
       springs.forEach((spring, i) => {
@@ -61,7 +69,7 @@ export function usePress(ref: RefObject<HTMLElement | null>, active = true): voi
       const dx = (event.clientX - pointer.x) / aspect;
       const dy = event.clientY - pointer.y;
       const length = Math.hypot(dx, dy);
-      if (!length) return target([base, base, 0, 0], feel.press);
+      if (!length || !pointer.stretches) return target([base, base, 0, 0], feel.press);
 
       const nx = dx / length;
       const ny = dy / length;
@@ -103,6 +111,7 @@ export function usePress(ref: RefObject<HTMLElement | null>, active = true): voi
         y: event.clientY,
         box: el.getBoundingClientRect(),
         feel: event.pointerType === "mouse" ? POINTER : TOUCH,
+        stretches: stretches(el),
       };
       el.dataset.pressed = "";
       window.addEventListener("pointermove", move);
@@ -169,6 +178,7 @@ export function usePress(ref: RefObject<HTMLElement | null>, active = true): voi
       (done) => {
         if (quiet() || pointer || el.matches(":disabled") || unseen(el)) return done();
         const { width, height } = el.getBoundingClientRect();
+        const pulled = stretches(el);
         copy = understudy(el);
         copy.dataset.pressed = "";
         copy.style.setProperty("--lg-x", "50%");
@@ -183,7 +193,7 @@ export function usePress(ref: RefObject<HTMLElement | null>, active = true): voi
           // Grown as a press grows it, then pulled as a drag pulls it.
           const amount = ++step / STEPS;
           const grown = 1 + (POINTER.grow / Math.max(width, height, 1)) * Math.min(1, 2 * amount);
-          const pull = Math.max(0, 2 * amount - 1);
+          const pull = pulled ? Math.max(0, 2 * amount - 1) : 0;
           const stretch = 1 + (3 / Math.max(height, 1)) * pull;
           copy.style.scale = `${grown * stretch} ${grown / stretch}`;
           copy.style.translate = `${4.5 * pull}px 0px`;

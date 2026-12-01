@@ -1,5 +1,6 @@
 import type { JSX, ReactNode, RefObject } from "react";
 
+import { stretches } from "./press";
 import { useRefraction } from "./refraction";
 import { createSpring } from "./spring";
 
@@ -127,7 +128,7 @@ export function listen(
     paint();
   });
 
-  let gesture: { id: number; x: number; y: number } | null = null;
+  let gesture: { id: number; x: number; y: number; stretches: boolean } | null = null;
   let suppressClickUntil = 0;
   let typed = "";
   let typedAt = -Infinity;
@@ -139,7 +140,7 @@ export function listen(
 
   const down = (event: PointerEvent) => {
     if (!event.isPrimary || event.button !== 0) return;
-    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, stretches: stretches(card) };
     card.setPointerCapture(event.pointerId);
     card.dataset.pressed = "";
     scale.set(1 + 5 / Math.max(card.offsetWidth, card.offsetHeight, 200));
@@ -156,6 +157,8 @@ export function listen(
     }
     if (event.pointerId !== gesture.id) return;
     highlight(rowAt(event.clientX, event.clientY));
+    // Pulled after the pointer as any pressed glass is, unless it's been told to keep still (see press.ts).
+    if (!gesture.stretches) return;
     x.set(resistance(event.clientX - gesture.x), true);
     y.set(resistance(event.clientY - gesture.y), true);
   };

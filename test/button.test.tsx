@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, type CSSProperties } from "react";
 import { expect, test, vi } from "vitest";
 
 import { Button } from "../src";
@@ -283,4 +283,51 @@ test("loading shows a spinner, keeps focus and takes no presses", () => {
   expect(button.hasAttribute("aria-disabled")).toBe(false);
   fireEvent.click(button);
   expect(onClick).toHaveBeenCalledTimes(2);
+});
+
+test("a drag stretches it under a press, and --lg-press-stretch: none keeps it its shape, set on it or above it", () => {
+  // Springs settle at once for someone who's asked for less motion: what a press heads for is what's seen.
+  const media = vi.spyOn(window, "matchMedia").mockImplementation(
+    (query) => ({ matches: query.includes("prefers-reduced-motion"), media: query, addEventListener() {}, removeEventListener() {} }) as never,
+  );
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 40));
+  const none = { "--lg-press-stretch": "none" } as CSSProperties;
+  render(
+    <>
+      <Button>Usual</Button>
+      <Button style={{ "--lg-press-stretch": "normal" } as CSSProperties}>Normal</Button>
+      <Button style={none}>Still</Button>
+      <div style={none}>
+        <Button>Still too</Button>
+      </div>
+    </>,
+  );
+  // Pressed in its middle and dragged 100px to the right: how far it's scaled each way, and how far it's pulled.
+  const dragged = (name: string) => {
+    const button = screen.getByRole("button", { name });
+    fireEvent.pointerDown(button, { pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse", clientX: 50, clientY: 20 });
+    const pressed = Number(button.style.scale.split(" ")[0]);
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 20 });
+    const [across, down] = button.style.scale.split(" ").map(Number);
+    const pulled = parseFloat(button.style.translate);
+    fireEvent.pointerUp(window, { pointerId: 1 });
+    expect(button.style.scale).toBe("1 1");
+    return { pressed, across: across!, down: down!, pulled };
+  };
+
+  // A mouse's press grows its longer side 6px. The drag stretches it along its way and squashes it across.
+  const usual = dragged("Usual");
+  expect(usual.pressed).toBeCloseTo(1.06);
+  expect(usual.across).toBeGreaterThan(1.06);
+  expect(usual.down).toBeLessThan(1.06);
+  expect(usual.across * usual.down).toBeCloseTo(1.06 ** 2);
+  expect(usual.pulled).toBeGreaterThan(0);
+  expect(dragged("Normal")).toEqual(usual);
+
+  // Told to keep its shape, it still grows under the press.
+  const still = { pressed: 1.06, across: 1.06, down: 1.06, pulled: 0 };
+  expect(dragged("Still")).toEqual(still);
+  expect(dragged("Still too")).toEqual(still);
+  media.mockRestore();
+  rect.mockRestore();
 });
