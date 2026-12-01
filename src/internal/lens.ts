@@ -1,3 +1,4 @@
+import { springing, within } from "./spring";
 import { container, svg } from "./svg";
 
 // A lens is glass over content of its own, like a switch's thumb over its
@@ -85,6 +86,12 @@ export interface LensOptions {
   bezel?: boolean;
   /** The most `depth` comes to, in px, when it's a share of the lens. */
   maxDepth?: number;
+  /**
+   * Whether the light on the rim comes and goes with how far the lens bends
+   * (its `amount`), as a lens that lifts off glass and settles back into it,
+   * rather than standing at full strength for as long as the lens is on.
+   */
+  lightLifts?: boolean;
 }
 
 /** The page ink lies on, which its fringes are made up for: see `graph`. */
@@ -110,7 +117,11 @@ export interface Shape {
   width: number;
   height: number;
   radius: number;
-  /** The exponent of its corners' curve: 2, a circle's, if left out, and more the squarer they are (see `asRound`). */
+  /**
+   * How square its corners are, as CSS's `corner-shape` sets them: the
+   * exponent e of their curve, x^e + y^e = radius^e. Left out it's 2, a
+   * circle's; a squircle's is 4.
+   */
   exponent?: number;
 }
 
@@ -119,25 +130,29 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 // erf(x) ≈ tanh(√π x)
 const erf = (x: number) => Math.tanh(1.7724538509 * x);
 
+/** Where a point stands against a shape's edge. */
+export interface Edge {
+  /** How far outside the edge it is; negative inside. */
+  distance: number;
+  /** The way the nearest of the edge faces, outwards, for a point right of the middle and below it: each from 0 to 1. */
+  x: number;
+  y: number;
+}
+
 // CSS's corner-shape makes a box's corners squarer than round: each is a
 // superellipse, x^e + y^e = r^e from the corner's centre, where a round
-// corner's exponent e is 2 and a squircle's 4. Rather than work everything
-// out again for such a corner, a point in one is moved to where it would be
-// in a round corner of the same radius: as far in from the edge, with the
-// edge facing the same way. What's then worked out for the round corner (the
-// distance, the way in from the rim, where the light falls) holds for the
-// squarer one.
-//
-// The curve's level, r - (x^e + y^e)^(1/e), isn't how far in a point is: it
-// reads short by the length of its gradient there, 16% short across a
-// squircle's diagonal. Divided by that length it's the distance at the edge,
-// where the rim's light and line are drawn. Further in, the length is eased
-// to 1, as it is at the corner's centre, where the level is the distance
-// again. In a squircle of 8px or more that's within 0.03px of the true
-// distance across the rim's light, and within 3% of the radius anywhere.
+// corner's exponent e is 2 and a squircle's 4. There's no formula for how far
+// a point is from such a curve, so it's reckoned from the curve's level,
+// r - (x^e + y^e)^(1/e). That reads short by the length of its gradient
+// there, 16% short across a squircle's diagonal. Divided by that length it's
+// the distance at the edge, where the rim's light and line are drawn. Further
+// in, the length is eased to 1, as it is at the corner's centre, where the
+// level is the distance again. In a squircle of 28px or more that's within
+// 0.03px of the true distance across the rim's light, and within 3% of the
+// radius anywhere.
 
-/** Where a point in a corner of the given exponent, `x` and `y` from the corner's centre and both over 0, would be in a round one. */
-export function asRound(x: number, y: number, radius: number, exponent: number): [number, number] {
+// Where a point in a corner of the given exponent stands against its curve, `x` and `y` being from the corner's centre and both over 0.
+function squarer(x: number, y: number, radius: number, exponent: number, edge: Edge): void {
   // As shares of the greater of the two, so that no power overflows.
   const most = Math.max(x, y);
   const across = x / most;
@@ -151,17 +166,69 @@ export function asRound(x: number, y: number, radius: number, exponent: number):
   const depth = radius - level;
   // Outside the curve there's no centre to ease towards.
   const eased = depth > 0 ? slope + ((1 - slope) * depth) / radius : slope;
-  const out = Math.max(0, radius - depth / eased);
-  return [(out * nx) / length, (out * ny) / length];
+  edge.distance = -Math.min(radius, depth / eased);
+  edge.x = nx / length;
+  edge.y = ny / length;
 }
+
+/**
+ * Where a point stands against the edge of a rounded rectangle centred on the
+ * origin, whose corners are of `radius` and curve by `exponent` (see `Shape`).
+ */
+export function edgeOf(x: number, y: number, halfWidth: number, halfHeight: number, radius: number, exponent: number, edge: Edge): void {
+  const qx = Math.abs(x) - halfWidth + radius;
+  const qy = Math.abs(y) - halfHeight + radius;
+  if (qx > 0 && qy > 0) {
+    if (exponent === 2 || radius <= 0) {
+      const length = Math.hypot(qx, qy);
+      edge.distance = length - radius;
+      edge.x = qx / length;
+      edge.y = qy / length;
+    } else squarer(qx, qy, radius, exponent, edge);
+  } else if (qx > qy) {
+    edge.distance = qx - radius;
+    edge.x = 1;
+    edge.y = 0;
+  } else {
+    edge.distance = qy - radius;
+    edge.x = 0;
+    edge.y = 1;
+  }
+}
+
+const measured: Edge = { distance: 0, x: 0, y: 0 };
 
 // Signed distance to a rounded rectangle centred on the origin; negative
 // inside. Its corners are round, or by `exponent` squarer.
-export function distance(x: number, y: number, halfWidth: number, halfHeight: number, radius: number, exponent = 2): number {
-  let qx = Math.abs(x) - halfWidth + radius;
-  let qy = Math.abs(y) - halfHeight + radius;
-  if (exponent > 2 && qx > 0 && qy > 0) [qx, qy] = asRound(qx, qy, radius, exponent);
+export function distance(x: number, y: number, halfWidth: number, halfHeight: number, radius: number, exponent: number = 2): number {
+  if (exponent !== 2) {
+    edgeOf(x, y, halfWidth, halfHeight, radius, exponent, measured);
+    return measured.distance;
+  }
+  const qx = Math.abs(x) - halfWidth + radius;
+  const qy = Math.abs(y) - halfHeight + radius;
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
+}
+
+/** A shape's edge as an SVG path, in px from its top left: for a shape whose corners no `rx` draws. */
+export function outline({ width, height, radius, exponent = 2 }: Shape): string {
+  let path = "";
+  // Each corner in turn, clockwise from the top right, as 32 lines along its curve.
+  const corners: [x: number, y: number, across: number, down: number][] = [
+    [width - radius, radius, 1, -1],
+    [width - radius, height - radius, 1, 1],
+    [radius, height - radius, -1, 1],
+    [radius, radius, -1, -1],
+  ];
+  corners.forEach(([x, y, across, down], corner) => {
+    for (let step = 0; step <= 32; step++) {
+      // The curve runs from its side to its top or bottom: clockwise for two corners, and the other way for the two between.
+      const angle = ((corner % 2 ? step : 32 - step) / 32) * (Math.PI / 2);
+      const [u, v] = [Math.cos(angle) ** (2 / exponent), Math.sin(angle) ** (2 / exponent)];
+      path += `${path ? "L" : "M"}${(x + across * radius * u).toFixed(2)} ${(y + down * radius * v).toFixed(2)}`;
+    }
+  });
+  return `${path}Z`;
 }
 
 interface Arc {
@@ -234,7 +301,7 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
   const halfWidth = shape.width / 2;
   const halfHeight = shape.height / 2;
   const radius = clamp(shape.radius, 0, Math.min(halfWidth, halfHeight));
-  const { exponent = 2 } = shape;
+  const exponent = shape.exponent ?? 2;
   const depth = depthOf(shape, options);
 
   if (options.bezel) {
@@ -245,13 +312,17 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
       pull.edge = distance(x, y, halfWidth, halfHeight, radius, exponent);
       pull.x = pull.y = pull.amount = 0;
       if (pull.edge >= 0 || depth <= 0 || -pull.edge >= depth) return;
-      let qx = Math.abs(x) - halfWidth + round;
-      let qy = Math.abs(y) - halfHeight + round;
-      if (exponent > 2 && qx > 0 && qy > 0) [qx, qy] = asRound(qx, qy, round, exponent);
+      const qx = Math.abs(x) - halfWidth + round;
+      const qy = Math.abs(y) - halfHeight + round;
       if (qx > 0 && qy > 0) {
-        const length = Math.hypot(qx, qy);
-        pull.x = (Math.sign(x) * qx) / length;
-        pull.y = (Math.sign(y) * qy) / length;
+        // Round a squarer corner it turns as that corner's curve does, drawn
+        // through the point: late, and then quickly, and as smoothly.
+        const most = Math.max(qx, qy);
+        const towardsX = exponent === 2 ? qx : (qx / most) ** (exponent - 1);
+        const towardsY = exponent === 2 ? qy : (qy / most) ** (exponent - 1);
+        const length = Math.hypot(towardsX, towardsY);
+        pull.x = (Math.sign(x) * towardsX) / length;
+        pull.y = (Math.sign(y) * towardsY) / length;
       } else if (qx > qy) pull.x = Math.sign(x);
       else pull.y = Math.sign(y);
       pull.amount = bezel(-pull.edge / depth);
@@ -427,7 +498,7 @@ function encode(key: string, draw: () => LensMap): Encoded | null {
   const canvas = document.createElement("canvas");
   canvas.width = map.columns;
   canvas.height = map.rows;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
   const image = context.createImageData(map.columns, map.rows);
   const png = (data: Uint8ClampedArray) => {
@@ -459,6 +530,8 @@ interface Part {
   rays: [SVGElement, SVGElement][];
   /** The blur over what the rim bends, if any, sized in place(). */
   soften?: SVGElement;
+  /** Sets the light on the rim to this share of its strength, if the filter lights it. */
+  light?: (share: number) => void;
 }
 
 const matrix = (input: string, values: string, result: string) => svg("feColorMatrix", { in: input, type: "matrix", values, result });
@@ -624,24 +697,26 @@ function graph(lenses: Bend[], box: boolean, standIn: boolean): Graph {
     // The light on the rim, from its grey: added as white, or on a light page
     // as shade multiplied in.
     let lit = bent;
+    let light: Part["light"];
     if (shine > 0) {
       const white = `0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 1 0 ${-128 / 255}`;
-      filter.append(
-        svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: white, result: `glint-${k}` }),
-        svg("feComposite", { in: `glint-${k}`, in2: bent, operator: "arithmetic", k2: shine, k3: 1, result: `lit-${k}` }),
-      );
+      const add = svg("feComposite", { in: `glint-${k}`, in2: bent, operator: "arithmetic", k2: shine, k3: 1, result: `lit-${k}` });
+      filter.append(svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: white, result: `glint-${k}` }), add);
+      light = (share) => add.setAttribute("k2", String(shine * share));
       lit = `lit-${k}`;
     } else if (shine < 0) {
-      const row = `0 0 ${shine} 0 ${1 - (128 * shine) / 255}`;
-      filter.append(
-        svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: `${row}  ${row}  ${row}  0 0 0 0 1`, result: `shade-${k}` }),
-        svg("feComposite", { in: `shade-${k}`, in2: bent, operator: "arithmetic", k1: 1, result: `lit-${k}` }),
-      );
+      const values = (by: number) => {
+        const row = `0 0 ${by} 0 ${1 - (128 * by) / 255}`;
+        return `${row}  ${row}  ${row}  0 0 0 0 1`;
+      };
+      const shade = svg("feColorMatrix", { in: merged("raw"), type: "matrix", values: values(shine), result: `shade-${k}` });
+      filter.append(shade, svg("feComposite", { in: `shade-${k}`, in2: bent, operator: "arithmetic", k1: 1, result: `lit-${k}` }));
+      light = (share) => shade.setAttribute("values", values(shine * share));
       lit = `lit-${k}`;
     }
     // Where the map covers, the bent content, split by the map's own alpha.
     filter.append(svg("feComposite", { in: lit, in2: merged("raw"), operator: "in", result: merged("inside") }));
-    return { boxed, rays, soften };
+    return { boxed, rays, soften, light };
   });
   if (!single) {
     for (const name of ["raw", "inside", ...(standIn ? ["shape"] : [])]) {
@@ -670,6 +745,8 @@ interface Placed {
   reach: number;
   dispersion: number;
   blur: number;
+  /** The share of its rim's light it has now, where that comes and goes. */
+  light?: number;
 }
 
 // Places each lens's maps and passes over content `across` by `down` px.
@@ -689,6 +766,7 @@ function place(graph: Graph, placed: Placed[], across: number, down: number, box
     // A blur of nothing is a tiny one: some browsers draw nothing at all for 0.
     const blur = Math.max(lens.blur, 0.01);
     part.soften?.setAttribute("stdDeviation", box ? `${blur / across} ${blur / down}` : String(blur));
+    part.light?.(lens.light ?? 1);
     const rect = box
       ? { x: lens.x / across, y: lens.y / down, width: lens.width / across, height: lens.height / down }
       : { x: lens.x, y: lens.y, width: lens.width, height: lens.height };
@@ -712,43 +790,59 @@ interface Fit {
   height: number;
 }
 
-// CSS's names for the shapes squarer than round, as superellipse(k)'s k.
-const SQUARER: Record<string, number> = { squircle: 2, square: Infinity };
+// CSS's names for a corner's shape, each as the k of superellipse(k). A
+// browser that knows `corner-shape` gives every shape that way when asked,
+// by name or not.
+const SHAPES = new Map([
+  ["round", 1],
+  ["squircle", 2],
+  ["square", Infinity],
+  ["bevel", 0],
+  ["scoop", -1],
+  ["notch", -Infinity],
+]);
 
-// The exponent of the glass's corners, by CSS's corner-shape: 2 where they're
-// round, 4 on a squircle, and endless on a square. Shapes less square than
-// round (bevel, scoop, notch) are taken as round, as every corner is where
-// the browser doesn't know corner-shape.
-function exponentOf(style: CSSStyleDeclaration): number {
-  // Computed, a shape is a superellipse(k), whose exponent is 2^k, unless its name was kept.
-  const shape = style.getPropertyValue("corner-top-left-shape");
-  const k = /^superellipse\((.+)\)$/.exec(shape)?.[1];
-  const parameter = SQUARER[shape] ?? (k === "infinity" ? Infinity : parseFloat(k ?? ""));
-  // From 2^10 on it's as good as square.
-  return parameter >= 10 ? Infinity : parameter > 1 ? 2 ** parameter : 2;
+// How square the glass's corners are, as its `corner-shape` has them: the k of
+// superellipse(k), 1 for round ones, which every corner is where the browser
+// has no such property. One corner speaks for all four, as with the radius.
+function squareness(style: CSSStyleDeclaration): number {
+  const shape = style.getPropertyValue("corner-top-left-shape").trim();
+  const named = SHAPES.get(shape);
+  if (named !== undefined) return named;
+  const k = /^superellipse\(\s*(.+?)\s*\)$/.exec(shape)?.[1];
+  if (!k) return 1;
+  if (k.endsWith("infinity")) return k.startsWith("-") ? -Infinity : Infinity;
+  const value = parseFloat(k);
+  return Number.isFinite(value) ? value : 1;
 }
 
+// From here up a corner is within a thousandth of its radius of square.
+const SQUARE = 10;
+
 /**
- * The glass's size and corner radius, in px, and its corners' exponent (see
- * `asRound`), or null while it has no size. The corners are all taken to be
- * as the top left one is.
+ * The glass's size, its corner radius, in px, and how square its corners
+ * are, or null while it has no size. Corners less square than round ones, cut
+ * straight across or scooped out, are taken as round.
  */
 export function shapeOf(glass: HTMLElement, style: CSSStyleDeclaration = getComputedStyle(glass)): Shape | null {
   const width = glass.offsetWidth;
   const height = glass.offsetHeight;
   if (!width || !height) return null;
   const corner = style.borderTopLeftRadius;
-  const radius = Math.min(
-    width / 2,
-    height / 2,
-    corner.endsWith("%") ? (Math.min(width, height) * parseFloat(corner)) / 100 : parseFloat(corner) || 0,
-  );
-  const exponent = exponentOf(style);
-  // A square corner is one with no radius, as CSS draws it, and with no
-  // radius there's no corner to shape.
-  if (exponent === Infinity) return { width, height, radius: 0, exponent: 2 };
-  return { width, height, radius, exponent: radius ? exponent : 2 };
+  const k = squareness(style);
+  // A square corner has no radius, whatever its border-radius says.
+  const radius =
+    k >= SQUARE
+      ? 0
+      : Math.min(width / 2, height / 2, corner.endsWith("%") ? (Math.min(width, height) * parseFloat(corner)) / 100 : parseFloat(corner) || 0);
+  return k > 1 && radius > 0 ? { width, height, radius, exponent: 2 ** k } : { width, height, radius };
 }
+
+/** What says whether glass bends: `data-glisse-refraction="off"`, on it or on anything above it, and the nearest one says. */
+export const REFRACTION = "data-glisse-refraction";
+
+/** Whether the glass is to stay flat: frosted, tinted and lit at its rim, but bending nothing. */
+export const flat = (glass: Element): boolean => glass.closest(`[${REFRACTION}]`)?.getAttribute(REFRACTION) === "off";
 
 /** What a lens reads off its glass: how far it reaches, in px, and how far its colours split. */
 export function tuning(
@@ -769,21 +863,24 @@ export function tuning(
 
 // Draws the map for the glass's size, shape and light, or takes it from the
 // cache, along with the reach, dispersion and shine read off the glass.
-function fit(glass: HTMLElement, options: LensOptions): Fit | null {
+function fit(glass: HTMLElement, options: LensOptions, sized: HTMLElement = glass): Fit | null {
   const style = getComputedStyle(glass);
-  const shape = shapeOf(glass, style);
+  const shape = sized === glass ? shapeOf(glass, style) : shapeOf(sized);
   if (!shape) return null;
-  const { width, height, radius, exponent } = shape;
-  const { reach, dispersion, page } = tuning(style, shape, options);
+  const { width, height, radius } = shape;
+  const { reach: bent, dispersion, page } = tuning(style, shape, options);
+  // Flat glass keeps its lens, for the light on its rim, and bends nothing through it.
+  const bends = !flat(glass);
+  const reach = bends ? bent : 0;
   const shine = options.paintsLight ? 0 : options.shine === undefined ? page : Math.sign(page) * options.shine;
   const density = Math.min(devicePixelRatio || 1, 2);
   // Glass that paints its own light uses only where the map bends, which is
   // the same on any page.
   const theme = page < 0 && !options.paintsLight ? LIGHT : DARK;
   const light = options.edgeWidth === undefined ? theme : { ...theme, edgeWidth: options.edgeWidth };
-  const key = [width, height, radius, exponent, density, JSON.stringify(light), JSON.stringify(options)].join("|");
+  const key = [width, height, radius, shape.exponent ?? 2, density, JSON.stringify(light), JSON.stringify(options)].join("|");
   const maps = encode(key, () => lensMap(shape, options, light, density));
-  const blur = options.blur ?? 0;
+  const blur = bends ? (options.blur ?? 0) : 0;
   // The page's shine is negative on a light page.
   const ink: Ink | undefined = options.ink ? (page < 0 ? "light" : "dark") : undefined;
   return maps ? { maps, key: `${key}|${shine}|${ink}`, shine, ink, blur, reach, dispersion, width, height } : null;
@@ -837,9 +934,10 @@ let made = 0;
 // filter a new id whenever any of them has moved.
 function render(surface: Surface): void {
   const { content } = surface;
-  const across = content.offsetWidth;
-  const down = content.offsetHeight;
   const from = content.getBoundingClientRect();
+  // A drawing has no offset size; its own, before any scale on it, is its client's.
+  const across = content.offsetWidth ?? (content.clientWidth || from.width);
+  const down = content.offsetHeight ?? (content.clientHeight || from.height);
   const shown: Member[] = [];
   if (across && down) {
     // Each lens's box in the content's own pixels, past any scale on either.
@@ -853,7 +951,8 @@ function render(surface: Surface): void {
       const reach = member.fit.reach * (Math.min(width, height) / Math.min(member.fit.width, member.fit.height)) * member.amount;
       const { dispersion } = member.fit;
       const blur = member.fit.blur * member.amount;
-      member.placed = { x: (at.left - from.left) / unit, y: (at.top - from.top) / unit, width, height, reach, dispersion, blur };
+      const light = member.options.lightLifts ? member.amount : 1;
+      member.placed = { x: (at.left - from.left) / unit, y: (at.top - from.top) / unit, width, height, reach, dispersion, blur, light };
       shown.push(member);
     }
   }
@@ -884,7 +983,7 @@ function render(surface: Surface): void {
   const next = [
     across,
     down,
-    ...placed.flatMap(({ x, y, width, height, reach, dispersion, blur }) => [x, y, width, height, reach, dispersion, blur]),
+    ...placed.flatMap(({ x, y, width, height, reach, dispersion, blur, light = 1 }) => [x, y, width, height, reach, dispersion, blur, light]),
   ]
     .map((value) => value.toFixed(2))
     .join(" ");
@@ -909,10 +1008,200 @@ function render(surface: Surface): void {
   }
 }
 
+/** Calls back once the page has a moment to spare; the function returned calls that off. */
+export function whenIdle(callback: () => void): () => void {
+  if ("requestIdleCallback" in window) {
+    const handle = requestIdleCallback(callback, { timeout: 500 });
+    return () => cancelIdleCallback(handle);
+  }
+  const handle = setTimeout(callback, 50);
+  return () => clearTimeout(handle);
+}
+
+// When the page was last pressed, dragged or typed at, and whether a press is still down.
+let touched = -Infinity;
+let held = false;
+let listening = false;
+const pressing = new Set<() => void>();
+const releasing = new Set<() => void>();
+const touch = () => {
+  touched = Date.now();
+};
+const listen = () => {
+  if (listening) return;
+  listening = true;
+  const options = { capture: true, passive: true };
+  for (const type of ["pointerdown", "pointerup", "keydown"]) window.addEventListener(type, touch, options);
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      held = true;
+      for (const pressed of [...pressing]) pressed();
+    },
+    options,
+  );
+  const release = () => {
+    if (!held) return;
+    held = false;
+    for (const released of [...releasing]) released();
+  };
+  for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, release, options);
+  // A press let go of where the page doesn't hear of it is over by the next move without a button.
+  window.addEventListener(
+    "pointermove",
+    (event) => {
+      if (event.buttons) {
+        held = true;
+        touch();
+      } else release();
+    },
+    options,
+  );
+};
+
+/** Calls back whenever a press begins anywhere on the page; the function returned stops that. */
+export function onPress(callback: () => void): () => void {
+  listen();
+  pressing.add(callback);
+  return () => void pressing.delete(callback);
+}
+
+// How long after the last press or key the page counts as left alone, and
+// how long a rehearsal waits for that before it goes ahead regardless
+// (unless a press is down: see whenCalm).
+const CALM = 600;
+const PATIENCE = 4000;
+
+/**
+ * `whenIdle`, once the page has been left alone and nothing on it is moving.
+ * A control that comes into the page as part of something happening, as
+ * inside a sheet that's opening, would otherwise rehearse in the middle of
+ * it: a browser calls the gaps between an animation's frames idle.
+ */
+export function whenCalm(callback: () => void): () => void {
+  listen();
+  let since = Date.now();
+  let cancel = (): void => {};
+  let timer = 0;
+  const check = () => {
+    // Patience runs out on a page that keeps moving, never on a press that's
+    // still down: what's drawn ahead in the middle of a drag is drawn over
+    // whatever the drag is redrawing. It starts over once the press is let go.
+    if (held) {
+      const released = () => {
+        releasing.delete(released);
+        since = Date.now();
+        check();
+      };
+      releasing.add(released);
+      cancel = () => void releasing.delete(released);
+      return;
+    }
+    if ((within(touched, CALM) || springing()) && within(since, PATIENCE)) {
+      timer = window.setTimeout(check, 100);
+      return;
+    }
+    cancel = whenIdle(callback);
+  };
+  check();
+  return () => {
+    clearTimeout(timer);
+    cancel();
+  };
+}
+
+/** `whenIdle`, on a page that's shown: a hidden page gets no frames, so there it waits until it is. */
+export function whenShown(callback: () => void): () => void {
+  let cancel = (): void => {};
+  const start = () => {
+    if (document.hidden) return;
+    document.removeEventListener("visibilitychange", start);
+    cancel = whenIdle(callback);
+  };
+  document.addEventListener("visibilitychange", start);
+  start();
+  return () => {
+    document.removeEventListener("visibilitychange", start);
+    cancel();
+  };
+}
+
+/** Whether nothing should be drawn ahead: on a page that isn't shown, where frames don't come, or for someone who's asked for less to move or less transparency. */
+export const quiet = (): boolean =>
+  document.hidden || matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more), (prefers-reduced-motion: reduce)").matches;
+
+/** Whether `control` isn't laid out, so has no first lift to draw ahead: off the page, undisplayed, or where nothing is drawn at all, as under a test's DOM. */
+export const unseen = (control: Element): boolean => !control.getClientRects().length;
+
+/**
+ * The style that lays a copy of a control over it, all but transparent and
+ * out of reach: where a first lift is drawn ahead of the first press, with
+ * what the control itself will be drawn with.
+ */
+export const over = (control: HTMLElement): string => {
+  // Sized from the control's own box rather than its whole-pixel offset
+  // size, so that a control laid out on a fraction of a pixel is met exactly.
+  const style = getComputedStyle(control);
+  const edge = (side: "Top" | "Right" | "Bottom" | "Left") => parseFloat(style[`border${side}Width`]) || 0;
+  return (
+    `position:absolute;inset:${-edge("Top")}px auto auto ${-edge("Left")}px;box-sizing:border-box;` +
+    `width:calc(100% + ${edge("Left") + edge("Right")}px);height:calc(100% + ${edge("Top") + edge("Bottom")}px);` +
+    `margin:0;opacity:0.01;pointer-events:none`
+  );
+};
+
+/**
+ * A copy of a control laid over it (see `over`), for a first lift to be
+ * drawn on ahead of the first press: inside the control, so that nothing
+ * around it gains a sibling; out of reach of pointer, keyboard and screen
+ * reader; and nameless and roleless, so that a page that looks controls up,
+ * or sends a form, finds only the real one.
+ */
+const HOOKS = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa"];
+
+export function understudy(control: HTMLElement): HTMLElement {
+  const copy = control.cloneNode(true) as HTMLElement;
+  // Nothing a page, or a test of it, finds the control by is left on its copy.
+  for (const named of [copy, ...copy.querySelectorAll("*")]) {
+    for (const name of ["id", "role", "name", ...HOOKS]) named.removeAttribute(name);
+  }
+  copy.inert = true;
+  copy.setAttribute("aria-hidden", "true");
+  copy.style.cssText += `;${over(control)}`;
+  control.append(copy);
+  return copy;
+}
+
+/**
+ * A browser readies what a lifted control is drawn with only as it's first
+ * drawn, which holds the first lift up by a few frames. So while the page is
+ * idle, `lift` is called with a fiftieth of a lift, too little to see, and
+ * four frames on with none, unless the control is `held` by then. The
+ * function returned calls it off.
+ */
+export function liftAhead(lift: (amount: number) => void, held: () => boolean): () => void {
+  let frames = 0;
+  const cancel = whenShown(() => {
+    if (held() || quiet()) return;
+    frames = 4;
+    lift(0.02);
+    const next = () => {
+      if (!frames) return;
+      if (--frames) return void requestAnimationFrame(next);
+      if (!held()) lift(0);
+    };
+    requestAnimationFrame(next);
+  });
+  return () => {
+    cancel();
+    frames = 0;
+  };
+}
+
 const MASKING = ["image", "position", "size", "repeat", "composite"] as const;
 
 // Masks an element with its layers excluding each other, or clears its mask.
-function mask(element: HTMLElement, layers?: { image: string; position: string; size: string }): void {
+export function mask(element: HTMLElement, layers?: { image: string; position: string; size: string }): void {
   for (const part of MASKING) {
     element.style.removeProperty(`-webkit-mask-${part}`);
     element.style.removeProperty(`mask-${part}`);
@@ -1055,8 +1344,8 @@ const backdrops = new Map<string, string>();
  * filter drawn for the glass's box, set as `--lg-filter` for its
  * `backdrop-filter`.
  */
-export function fitBackdropLens(glass: HTMLElement, options: LensOptions): void {
-  const fitted = fit(glass, options);
+export function fitBackdropLens(glass: HTMLElement, options: LensOptions, sized: HTMLElement = glass): void {
+  const fitted = fit(glass, options, sized);
   if (!fitted) return;
   const { maps, key, shine, reach, dispersion, width, height } = fitted;
   const id = `${key}|${reach}|${dispersion}`;
@@ -1069,5 +1358,5 @@ export function fitBackdropLens(glass: HTMLElement, options: LensOptions): void 
     container().append(built.filter);
     backdrops.set(id, name);
   }
-  glass.style.setProperty("--lg-filter", `url("#${name}") saturate(1.5)`);
+  glass.style.setProperty("--lg-filter", `url("#${name}") var(--lg-finish, saturate(1.5))`);
 }

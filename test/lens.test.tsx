@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { Slider, Switch, TabBar } from "../src";
-import { createLens, distance, lensField, lensMap } from "../src/internal/lens";
+import { createLens, distance, edgeOf, lensField, lensMap, outline, shapeOf } from "../src/internal/lens";
 
 const light = { angle: 45, glow: 0.4, spread: 0.5, glowPower: 1.5, edge: 0.5, edgeWidth: 2, edgePower: 1.5 };
 const options = { strength: 0.44, dispersion: 1, depth: 2, dome: 6, splay: 0.4 };
@@ -96,71 +96,121 @@ test("a bezel pulls straight in from the rim, most at the edge, and not at all p
   expect(at(100, 50)).toEqual([0, 0, 0, 1]);
 });
 
-test("measures a squircle's corner from its own curve", () => {
-  // A squircle 100 across, all corner: x^4 + y^4 = 50^4, which crosses its diagonal 42.04 out both ways.
-  const inside = (x: number, y: number) => -distance(x, y, 50, 50, 50, 4);
-  const corner = 50 / 2 ** 0.25;
-  // The distance from the curve, where its level alone would read 0.84 for a pixel.
-  expect(inside(corner - Math.SQRT1_2, corner - Math.SQRT1_2)).toBeCloseTo(1, 2);
-  expect(inside(corner + Math.SQRT1_2, corner + Math.SQRT1_2)).toBeCloseTo(-1, 2);
-  // Where a circle of the same radius has ended, it goes on.
-  expect(inside(38, 38)).toBeGreaterThan(5);
-  expect(-distance(38, 38, 50, 50, 50)).toBeLessThan(-3);
-  // It meets the straight of each side, and the middle, with no step.
-  expect(inside(49, 0.001)).toBeCloseTo(1, 4);
-  expect(inside(0.001, 0.001)).toBeCloseTo(50, 2);
-  // Squarer still, it nears the square, and no power overflows.
-  expect(-distance(48, 40, 50, 50, 50, 1024)).toBeCloseTo(2, 5);
-});
+// A squircle's corner, 40 across, in a box 200 square: the curve x^4 + y^4 = 40^4, about the point 40 in from each side.
+const corner = (u: number, v: number): [number, number] => [60 + u, 60 + v];
 
-test("a squircle's lens keeps to its squarer corners, and turns its pull later round them", () => {
-  const glass = { strength: 2, dispersion: 0.6, depth: 0.3, maxDepth: 36, dome: 0, splay: 1, relative: true, bezel: true };
-  const shape = { width: 200, height: 100, radius: 40 };
-  const round = lensMap(shape, glass, light, 1);
-  const squircle = lensMap({ ...shape, exponent: 4 }, glass, light, 1);
-  const grey = (data: Uint8ClampedArray, x: number, y: number) => data[(y * round.columns + x) * 4]!;
-  const covered = (map: typeof round, x: number, y: number) => map.shape[(y * map.columns + x) * 4 + 3];
-  // 9px in from the corner both ways is outside a round corner, and inside a squircle's.
-  expect(covered(round, 9, 9)).toBe(0);
-  expect(covered(squircle, 9, 9)).toBe(255);
-  expect(covered(squircle, 4, 4)).toBe(0);
-  // On the diagonal it pulls from straight along it, further in.
-  expect(grey(squircle.across, 9, 9)).toBeGreaterThan(160);
-  expect(grey(squircle.down, 9, 9)).toBe(grey(squircle.across, 9, 9));
-  // Off it, near the top, a round corner's pull has turned a third of the way across; a squircle's hardly at all.
-  const turn = (map: typeof round) => (grey(map.across, 26, 4) - 128) / (grey(map.down, 26, 4) - 128);
-  expect(turn(round)).toBeGreaterThan(0.3);
-  expect(turn(squircle)).toBeLessThan(0.1);
-  // The straight sides are as they were.
-  for (const [x, y] of [[100, 1], [100, 10], [1, 50], [198, 50]] as const) {
-    expect(grey(squircle.down, x, y)).toBe(grey(round.down, x, y));
-    expect(grey(squircle.across, x, y)).toBe(grey(round.across, x, y));
-  }
+test("measures a squarer corner by its own curve", () => {
+  const at = (u: number, v: number, exponent?: number) => distance(...corner(u, v), 100, 100, 40, exponent);
+  // Across its diagonal a squircle's edge is 40 / 2^(1/4) out each way, where a circle's is 40 / √2: 7.6px nearer the box's corner.
+  const on = 40 / 2 ** 0.25;
+  expect(at(on, on, 4)).toBeCloseTo(0, 9);
+  expect(at(on, on)).toBeCloseTo(Math.hypot(on, on) - 40, 9);
+  expect(at(on, on)).toBeGreaterThan(7.5);
+  // Where the curve meets the straight sides, and clear of the corner, the two measure alike.
+  expect(at(40, 0.001, 4)).toBeCloseTo(0, 2);
+  expect(at(-20, 30, 4)).toBe(at(-20, 30));
+  expect(at(30, -20, 4)).toBe(-10);
 
-  // The same, for a lens that's drawn.
-  const field = lensField({ ...shape, exponent: 4 }, glass, 1);
-  const [across, down, , inside] = field.data.slice((9 * field.columns + 9) * 4, (9 * field.columns + 9) * 4 + 4);
-  expect(inside).toBe(1);
-  expect(across).toBe(down);
-  expect(across).toBeLessThan(-0.25);
-  // A lens so thin that its band's inner edge has no radius left is still a number everywhere.
-  expect(lensField({ width: 40, height: 4, radius: 2, exponent: 4 }, options, 1).data.every(Number.isFinite)).toBe(true);
-});
-
-test("corners no squarer than round are drawn as they always were", () => {
-  const glass = { strength: 2, dispersion: 0.6, depth: 0.3, maxDepth: 36, dome: 0, splay: 1, relative: true, bezel: true };
-  const shape = { width: 60, height: 30, radius: 12 };
-  // A round corner's exponent is 2; a bevel's would be 1.
-  for (const exponent of [2, 1]) {
-    for (const lens of [options, glass]) {
-      const was = lensMap(shape, lens, light, 2);
-      const now = lensMap({ ...shape, exponent }, lens, light, 2);
-      for (const part of ["across", "down", "light", "shape"] as const) {
-        expect(now[part].every((value, i) => value === was[part][i])).toBe(true);
-      }
-      const field = lensField(shape, lens, 2).data;
-      expect(lensField({ ...shape, exponent }, lens, 2).data.every((value, i) => value === field[i])).toBe(true);
+  // Anywhere in the corner, inside the curve or out of it, it's reckoned, and
+  // held against the nearest of many of the curve's points: near the edge,
+  // where the rim is drawn, to a twentieth of a pixel, and further in to 3% of the radius.
+  const nearest = (u: number, v: number) => {
+    let least = Infinity;
+    for (let i = 0; i <= 4000; i++) {
+      const a = (i / 4000) * on;
+      const b = (40 ** 4 - a ** 4) ** 0.25;
+      least = Math.min(least, Math.hypot(a - u, b - v), Math.hypot(b - u, a - v));
     }
+    return u ** 4 + v ** 4 < 40 ** 4 ? -least : least;
+  };
+  for (const [u, v] of [[10, 35], [30, 30], [38, 12], [39.5, 39.5], [5, 5], [36, 36], [1, 39.9], [20, 20], [33.2, 34.1], [39, 20], [25, 38.5]] as const) {
+    const truly = nearest(u, v);
+    expect(Math.abs(at(u, v, 4) - truly)).toBeLessThan(Math.abs(truly) < 2.5 ? 0.05 : 1.2);
+    expect(Math.sign(at(u, v, 4))).toBe(Math.sign(truly));
+  }
+  // And so for any corner squarer than round, not a squircle's alone.
+  expect(distance(...corner(40 / 2 ** (1 / 8), 40 / 2 ** (1 / 8)), 100, 100, 40, 8)).toBeCloseTo(0, 9);
+
+  // The way the edge faces: along the diagonal there, and straight out where the curve meets a side.
+  const edge = { distance: 0, x: 0, y: 0 };
+  edgeOf(...corner(on - 1, on - 1), 100, 100, 40, 4, edge);
+  expect(edge.x).toBeCloseTo(Math.SQRT1_2, 9);
+  expect(edge.y).toBeCloseTo(Math.SQRT1_2, 9);
+  expect(edge.distance).toBeCloseTo(-Math.SQRT2, 1);
+  edgeOf(...corner(39, 2), 100, 100, 40, 4, edge);
+  expect(edge.x).toBeGreaterThan(0.999);
+  // A third of the way round, as the curve's own slope has it: (x^3, y^3).
+  const [x, y] = [40 * Math.cos(Math.PI / 6) ** 0.5, 40 * Math.sin(Math.PI / 6) ** 0.5];
+  edgeOf(...corner(x, y), 100, 100, 40, 4, edge);
+  expect(edge.y / edge.x).toBeCloseTo((y / x) ** 3, 9);
+  // At the corner's centre it's as far in as the radius, which is how far the sides are.
+  expect(at(0.001, 0.001, 4)).toBeCloseTo(-40, 1);
+});
+
+test("a lens with squarer corners bends, and ends, along them", () => {
+  const glass = { strength: 2, dispersion: 0.6, depth: 0.3, maxDepth: 36, dome: 0, splay: 1, relative: true, bezel: true };
+  const round = lensMap({ width: 200, height: 200, radius: 40 }, glass, light, 1);
+  const squircle = lensMap({ width: 200, height: 200, radius: 40, exponent: 4 }, glass, light, 1);
+  const inside = (map: typeof round, x: number, y: number) => map.shape[(y * map.columns + x) * 4 + 3]!;
+  // 31px out from the corner's centre each way: past a circle's edge, and within a squircle's.
+  expect(inside(round, 200 - 40 + 31, 200 - 40 + 31)).toBe(0);
+  expect(inside(squircle, 200 - 40 + 31, 200 - 40 + 31)).toBe(255);
+  // 36px out is past both, and the middle of each side is in both.
+  expect(inside(squircle, 200 - 40 + 36, 200 - 40 + 36)).toBe(0);
+  expect(inside(squircle, 100, 0)).toBe(inside(round, 100, 0));
+  // There it bends, in along the diagonal: as far across as down.
+  const at = (200 - 40 + 31) * (200 + 1) * 4;
+  expect(squircle.across[at]).toBeLessThan(128);
+  expect(squircle.across[at]).toBe(squircle.down[at]);
+  expect(round.across[at]).toBe(128);
+  // Along the straight sides the two are one map.
+  for (let x = 40; x < 160; x++) expect(squircle.down[(2 * 200 + x) * 4]).toBe(round.down[(2 * 200 + x) * 4]);
+  // Round a squarer corner the way in turns later than round a circle: nearer the side, it's still straight across.
+  const near = (map: typeof round) => map.down[((200 - 40 + 12) * 200 + 196) * 4]!;
+  expect(128 - near(squircle)).toBeLessThan(128 - near(round));
+
+  // A shape said to be round is the one that says nothing.
+  const said = lensMap({ width: 200, height: 200, radius: 40, exponent: 2 }, glass, light, 1);
+  expect([...said.across]).toEqual([...round.across]);
+  expect([...said.shape]).toEqual([...round.shape]);
+
+  // Its edge as a path: through the middle of each side and across each corner's diagonal, a squircle's further out than a circle's.
+  const path = outline({ width: 200, height: 200, radius: 40, exponent: 4 });
+  expect(path.startsWith("M160.00 0.00")).toBe(true);
+  expect(path.endsWith("Z")).toBe(true);
+  const points = path.slice(1, -1).split("L").map((point) => point.split(" ").map(Number));
+  const on = 160 + 40 / 2 ** 0.25;
+  expect(points.some(([x, y]) => Math.abs(x! - on) < 0.01 && Math.abs(y! - on) < 0.01)).toBe(true);
+  for (const [x, y] of points) expect(Math.abs(distance(x! - 100, y! - 100, 100, 100, 40, 4))).toBeLessThan(0.01);
+});
+
+test("reads how square the glass's corners are from its corner-shape", () => {
+  const shaped = (shape: string) => {
+    const glass = document.createElement("div");
+    Object.defineProperty(glass, "offsetWidth", { value: 200 });
+    Object.defineProperty(glass, "offsetHeight", { value: 100 });
+    glass.style.borderTopLeftRadius = "20px";
+    if (shape) glass.style.setProperty("corner-top-left-shape", shape);
+    document.body.append(glass);
+    const read = shapeOf(glass);
+    glass.remove();
+    return read;
+  };
+  // Round, as every corner is where the browser has no corner-shape, says nothing of it.
+  expect(shaped("")).toEqual({ width: 200, height: 100, radius: 20 });
+  expect(shaped("superellipse(1)")).toEqual({ width: 200, height: 100, radius: 20 });
+  // A browser gives every shape as superellipse(k), and the curve's exponent is 2^k: 4 for a squircle.
+  expect(shaped("superellipse(2)")).toEqual({ width: 200, height: 100, radius: 20, exponent: 4 });
+  expect(shaped("squircle")).toEqual({ width: 200, height: 100, radius: 20, exponent: 4 });
+  expect(shaped("superellipse(1.5)")!.exponent).toBeCloseTo(2 ** 1.5, 9);
+  expect(shaped("superellipse(3)")!.exponent).toBe(8);
+  // A square corner has no radius, whatever its border-radius, and nor has one too near square to tell.
+  expect(shaped("superellipse(infinity)")).toEqual({ width: 200, height: 100, radius: 0 });
+  expect(shaped("square")).toEqual({ width: 200, height: 100, radius: 0 });
+  expect(shaped("superellipse(12)")).toEqual({ width: 200, height: 100, radius: 0 });
+  // Corners cut straight across, or scooped out, are drawn as round ones.
+  for (const less of ["superellipse(0)", "bevel", "superellipse(-1)", "scoop", "superellipse(-infinity)", "notch", "superellipse(0.5)"]) {
+    expect(shaped(less)).toEqual({ width: 200, height: 100, radius: 20 });
   }
 });
 
@@ -310,6 +360,28 @@ test("--lg-switch-bend sets how far a switch's rim bends, and the slider's knob 
   fireEvent.pointerCancel(toggle, pointer);
 });
 
+test("under data-glisse-refraction off a switch's lifted thumb bends nothing, and bends as before once that's gone", () => {
+  browse(CHROME);
+  const { container } = render(
+    <div data-glisse-refraction="off">
+      <Switch aria-label="Wi-Fi" />
+    </div>,
+  );
+  const toggle = screen.getByRole("switch");
+  const inset = toggle.querySelector<HTMLElement>(".lg-switch-inset")!;
+  const reach = () => Number(filterOf(inset)!.querySelector("feDisplacementMap")!.getAttribute("scale"));
+
+  fireEvent.pointerDown(toggle, pointer);
+  expect(reach()).toBe(0);
+  fireEvent.pointerCancel(toggle, pointer);
+
+  // Read each time it lifts.
+  container.firstElementChild!.removeAttribute("data-glisse-refraction");
+  fireEvent.pointerDown(toggle, pointer);
+  expect(reach()).toBeGreaterThan(0);
+  fireEvent.pointerCancel(toggle, pointer);
+});
+
 test("a lifted tab bar lens shows the labels in full colour, refracted, in place of the labels under it", () => {
   browse(CHROME);
   const items = [
@@ -363,7 +435,7 @@ test("a lifted tab bar lens splits its labels into colours as ink, drawn with no
     // Softened at the rim, and red bends further than blue.
     expect(filter.querySelector("feGaussianBlur")).not.toBeNull();
     const scales = [...filter.querySelectorAll("feDisplacementMap")].map((map) => Number(map.getAttribute("scale")));
-    expect(scales[0]! / scales[4]!).toBeCloseTo(1.4);
+    expect(scales[0]! / scales[4]!).toBeCloseTo(1.8);
     fireEvent.pointerUp(window, pointer);
     expect(lensed[0]!.style.filter).toBe("");
   }
@@ -386,4 +458,25 @@ test("a lens bends as far as it has lifted", () => {
   lens.destroy();
   glass.remove();
   content.remove();
+});
+
+test("the light on a lens's rim lifts with it where it's asked to, and stands at full strength where it isn't", () => {
+  browse(CHROME);
+  for (const lightLifts of [true, false]) {
+    const glass = document.createElement("div");
+    const content = document.createElement("div");
+    glass.style.setProperty("--lg-lens-shine", "1");
+    document.body.append(glass, content);
+    const lens = createLens(glass, content, { strength: 0.3, dispersion: 0, depth: 2, dome: 0, splay: 1, shine: 0.5, lightLifts });
+    lens.setActive(true);
+    const light = () => Number(filterOf(content)!.querySelector('feComposite[k3="1"][in^="glint"]')!.getAttribute("k2"));
+    expect(light()).toBeCloseTo(0.5);
+    lens.update(0.5);
+    expect(light()).toBeCloseTo(lightLifts ? 0.25 : 0.5);
+    lens.update(0);
+    expect(light()).toBeCloseTo(lightLifts ? 0 : 0.5);
+    lens.destroy();
+    glass.remove();
+    content.remove();
+  }
 });

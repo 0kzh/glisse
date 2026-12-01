@@ -1,4 +1,5 @@
 import { boxUnits, lensField, shapeOf, tuning, type Lens, type LensOptions, type Shape } from "./lens";
+import { finishOf } from "./optics";
 
 // WebKit (Safari, and every browser on iOS) can't filter a backdrop with a
 // lens, and bends content with one slowly: it displaces on the CPU, about
@@ -108,12 +109,14 @@ precision highp float;
 uniform sampler2D under;
 uniform sampler2D field;
 uniform float saturation;
+uniform float gain;
 uniform vec4 tint;
 in vec2 uv;
 out vec4 colour;
 void main() {
   vec4 lens = texture(field, uv);
   vec4 seen = texture(under, uv);
+  seen.rgb = min(seen.rgb * gain, seen.a);
   float grey = dot(seen.rgb, vec3(0.2126, 0.7152, 0.0722));
   seen.rgb = clamp(mix(vec3(grey), seen.rgb, saturation), 0.0, seen.a);
   seen.rgb = seen.rgb * (1.0 - tint.a) + tint.rgb * tint.a * seen.a;
@@ -190,7 +193,7 @@ function build(): Stage | null {
   };
   const bend = step(BEND, "size", "window", "origin", "scale", "reach", "split");
   const soften = step(SOFTEN, "stride");
-  const finish = step(FINISH, "saturation", "tint");
+  const finish = step(FINISH, "saturation", "gain", "tint");
   if (!bend || !soften || !finish) return null;
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.enable(gl.SCISSOR_TEST);
@@ -356,6 +359,28 @@ function image(url: string, loaded: () => void): HTMLImageElement {
   return made;
 }
 
+const INKED = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "opacity", "fill-opacity", "stroke-opacity"];
+
+// An inline drawing as a picture of its own: a copy that carries the colours
+// and strokes the page's styles give it, since a picture has no page.
+function drawing(element: SVGSVGElement, style: CSSStyleDeclaration): string {
+  const copy = element.cloneNode(true) as SVGSVGElement;
+  const originals = [element, ...element.querySelectorAll<SVGElement>("*")];
+  const copies = [copy, ...copy.querySelectorAll<SVGElement>("*")];
+  originals.forEach((original, i) => {
+    const look = original === element ? style : getComputedStyle(original);
+    for (const name of INKED) copies[i]!.style.setProperty(name, look.getPropertyValue(name));
+  });
+  const box = element.getBoundingClientRect();
+  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  copy.setAttribute("width", String(box.width || 1));
+  copy.setAttribute("height", String(box.height || 1));
+  // Its box on the page already has its size and whatever scales it: the copy is drawn into that.
+  for (const name of ["width", "height", "transform", "translate", "rotate", "scale"]) copy.style.removeProperty(name);
+  copy.style.color = style.color;
+  return `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
+}
+
 const transparent = (colour: string) => colour === "transparent" || /,\s*0\)$|\/\s*0\)$/.test(colour);
 
 // An element's own background and, if it's an image, video or canvas, what it shows.
@@ -421,6 +446,15 @@ function boxes(element: Element, style: CSSStyleDeclaration, alpha: number, chan
         }
       },
     });
+  } else if (element instanceof SVGSVGElement) {
+    const picture = image(drawing(element, style), changed);
+    pieces.push({
+      element,
+      alpha,
+      paint(pen, box) {
+        if (picture.complete && picture.naturalWidth) pen.drawImage(picture, box.x, box.y, box.width, box.height);
+      },
+    });
   } else if (element instanceof HTMLCanvasElement) {
     let frame = 0;
     pieces.push({
@@ -484,11 +518,14 @@ function words(node: Text, style: CSSStyleDeclaration, pen: CanvasRenderingConte
 
 function text(node: Text, parent: Element, style: CSSStyleDeclaration, alpha: number, pen: CanvasRenderingContext2D, pieces: Piece[]): void {
   if (!node.data.trim()) return;
-  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const spacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+  // The text may be zoomed or scaled, which its style's sizes leave out.
+  const box = parent.getBoundingClientRect();
+  const grown = parent instanceof HTMLElement && parent.offsetHeight ? box.height / parent.offsetHeight : 1;
+  const font = `${style.fontStyle} ${style.fontWeight} ${parseFloat(style.fontSize) * grown}px ${style.fontFamily}`;
+  const spacing = style.letterSpacing === "normal" ? "0px" : `${parseFloat(style.letterSpacing) * grown}px`;
   const colour = style.webkitTextFillColor || style.color;
   pen.font = font;
-  const found = words(node, style, pen, parent.getBoundingClientRect());
+  const found = words(node, style, pen, box);
   if (!found.length || transparent(colour)) return;
   pieces.push({
     element: parent,
@@ -600,6 +637,8 @@ function survey(made: Scene, pen: CanvasRenderingContext2D): void {
     if (alpha <= 0) return;
     const shown = style.visibility !== "hidden";
     if (shown) boxes(element, style, alpha, changed, pieces);
+    // A drawing is painted as one picture.
+    if (element instanceof SVGSVGElement) return;
     for (const child of element.childNodes) {
       if (child instanceof Element) visit(child, alpha);
       else if (shown && child instanceof Text) text(child, element, style, alpha, pen, pieces);
@@ -778,6 +817,7 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
   let field: WebGLTexture | null = null;
   let fieldOf: Stage | null = null;
   let last = "";
+  let was = "";
 
   const read = () => {
     const style = getComputedStyle(glass);
@@ -787,9 +827,13 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
     const frost = parseFloat(style.getPropertyValue("--lg-blur"));
     blur = Number.isFinite(frost) ? frost : 3;
     const density = Math.min(devicePixelRatio || 1, 2);
-    const key = [shape.width, shape.height, shape.radius, shape.exponent, density, JSON.stringify(options)].join("|");
+    const key = [shape.width, shape.height, shape.radius, shape.exponent ?? 2, density, JSON.stringify(options)].join("|");
     if (key !== fieldKey) field = null;
     fieldKey = key;
+    // Read again with nothing changed, as after each render, what's drawn still stands.
+    const now = [key, reach, dispersion, blur].join("|");
+    if (now === was) return;
+    was = now;
     last = "";
   };
 
@@ -827,7 +871,9 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
       const pulled = (reach * scale) / 2;
       const frost = blur * scale;
       const margin = Math.ceil(pulled * (1 + 0.2 * dispersion)) + 1;
-      const tint = getComputedStyle(glass).backgroundColor;
+      const finished = getComputedStyle(glass);
+      const tint = finished.backgroundColor;
+      const { gain, saturation } = finishOf(finished);
       const from = made.from;
       const key = [
         (at.x - from.x).toFixed(2),
@@ -839,6 +885,8 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
         dispersion,
         frost,
         tint,
+        gain,
+        saturation,
         fieldKey,
         made.key,
       ].join("|");
@@ -924,7 +972,8 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(on.finish.program);
       gl.bindTexture(gl.TEXTURE_2D, seen);
-      gl.uniform1f(on.finish.at.saturation!, 1.5);
+      gl.uniform1f(on.finish.at.saturation!, saturation);
+      gl.uniform1f(on.finish.at.gain!, gain);
       gl.uniform4f(on.finish.at.tint!, ...parse(pen, tint));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -947,6 +996,8 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
         glass.setAttribute("data-drawn", "");
         made.lenses.add(drawn);
         lenses.add(drawn);
+        // Drawn now, not on the next frame: glass first seen would be a frame without its bend.
+        drawn.draw(frames);
         ticking ||= requestAnimationFrame(tick);
       } else {
         layer.remove();
