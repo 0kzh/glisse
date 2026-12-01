@@ -28,6 +28,35 @@ In JSX, custom properties go in `style` with a cast:
 | `--lg-glass-zoom` | Over a picture, how much the glass magnifies it about its centre. 1 by default. `Glass` only. |
 | `--lg-rim-shine` | How bright the light on the rim is, from 0 to 1. |
 
+## Stretch and squash
+
+Pressed and dragged, glass stretches along the drag, squashes across it and follows the pointer a little. `--lg-press-stretch` turns that off or on. It has two values, and no in-between:
+
+| Value | What it does |
+| --- | --- |
+| `normal` | The default: a drag stretches and squashes pressed glass. |
+| `none` | Pressed glass keeps its shape and its place. It still lights up and grows under the press. |
+
+It reaches everything that answers a press this way: `Button`, `Toolbar`, `Stepper`, interactive `Glass` and a menu's card. Set it on `:root` for the whole app:
+
+```css
+:root {
+  --lg-press-stretch: none;
+}
+```
+
+## Refraction
+
+Glass bends what's behind it. To turn that off, put `data-glisse-refraction="off"` on any ancestor, `<html>` for the whole app:
+
+```html
+<html data-glisse-refraction="off">
+```
+
+The glass keeps its frost, its tint and the light on its rim. Remove the attribute, or set it to `"on"`, to turn bending back on; the nearest one above the glass decides, and it can change at any time. Menus and other cards that open over the page are outside your containers, so set it on `<html>` to reach them.
+
+In Chromium, bending is most of what glass costs. Turn it off for a page with a lot of large glass that runs slowly. Don't set `--lg-glass-bend: 0` for this: the glass still does the work of bending.
+
 ## Colours
 
 | Property | What it sets |

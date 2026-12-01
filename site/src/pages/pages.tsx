@@ -165,6 +165,7 @@ const TOKENS: [string, string][] = [
   ["--lg-glass-dispersion", "How far the rim splits colours. 0 turns it off."],
   ["--lg-glass-zoom", "Over a picture, how much the glass magnifies it about its centre. 1 by default. Glass only."],
   ["--lg-rim-shine", "How bright the light on the rim is, from 0 to 1."],
+  ["--lg-press-stretch", "Whether a drag stretches and squashes pressed glass: normal, the default, or none."],
   ["--lg-fill", "The accent colour of filled buttons and sliders."],
   ["--lg-on", "A switch's colour when on."],
   ["--lg-destructive", "The colour of destructive actions."],
@@ -203,6 +204,34 @@ function Theming() {
         Glass turns opaque under <code>prefers-reduced-transparency</code> and <code>prefers-contrast: more</code>, and its springs
         settle at once under <code>prefers-reduced-motion</code>.
       </p>
+      <h2 id="stretch-and-squash">Stretch and squash</h2>
+      <p>
+        Pressed and dragged, glass stretches along the drag, squashes across it and follows the pointer a little. To turn that off, set{" "}
+        <code>--lg-press-stretch</code> to <code>none</code>: on <code>:root</code> for the whole app. The glass still lights up and grows
+        under the press.
+      </p>
+      <Code>{`:root {
+  --lg-press-stretch: none;
+}`}</Code>
+      <p>
+        <code>normal</code>, the default, turns it back on for what's inside. It reaches everything that answers a press this way:{" "}
+        <code>Button</code>, <code>Toolbar</code>, <code>Stepper</code>, interactive <code>Glass</code> and a menu's card. Press each of
+        these, and drag.
+      </p>
+      <Example name="press" height={240} />
+      <h2 id="refraction">Refraction</h2>
+      <p>
+        Glass bends what's behind it. To turn that off, put <code>data-glisse-refraction="off"</code> on any ancestor:{" "}
+        <code>&lt;html&gt;</code> for the whole app. The glass keeps its frost, its tint and the light on its rim.
+      </p>
+      <Code>{`<html data-glisse-refraction="off">`}</Code>
+      <p>
+        Remove it, or set it to <code>"on"</code>, to turn bending back on. The nearest one above the glass decides, so a part of the page
+        can differ from the rest, and it can change at any time. Menus open outside that part: set it on <code>&lt;html&gt;</code> to reach
+        them.
+      </p>
+      <Example name="refraction" scene="sky" height={320} />
+      <p>In Chrome, bending is most of what glass costs. A page with a lot of large glass runs smoother without it.</p>
     </Page>
   );
 }
