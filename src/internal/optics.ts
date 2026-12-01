@@ -1,4 +1,4 @@
-import { depthOf, flat, mask, shapeOf, tuning, whenIdle, type Lens, type LensOptions, type Shape } from "./lens";
+import { depthOf, flat, mask, outline, shapeOf, tuning, whenIdle, type Lens, type LensOptions, type Shape } from "./lens";
 
 // Glass over a picture, a video or a canvas draws all of itself. What's
 // behind it is already pixels, so it's made a texture straight from the
@@ -40,6 +40,7 @@ precision highp float;
 uniform sampler2D under;
 uniform vec2 size;
 uniform float radius;
+uniform float curve;
 uniform float turn;
 uniform float depth;
 uniform float bend;
@@ -57,6 +58,7 @@ uniform float backed;
 uniform int count;
 uniform vec4 boxes[4];
 uniform float rounds[4];
+uniform float curves[4];
 uniform vec4 paints[4];
 in vec2 st;
 out vec4 colour;
@@ -76,6 +78,36 @@ vec3 media(vec2 point, float level) {
   return sum / 16.0;
 }
 
+// The way a corner's curve faces where it passes through a point, the curve
+// being x^e + y^e = 1: e is 2 for a circle's and more for a squarer one, as
+// CSS's corner-shape has it (see lens.ts). The larger of the two is brought
+// to 1 first, as a high power of a small number is nothing at all.
+vec2 facing(vec2 at, float e) {
+  return normalize(pow(at / max(at.x, at.y), vec2(e - 1.0)));
+}
+
+// The point of that curve in line with a point, from the corner's centre.
+vec2 onto(vec2 at, float e) {
+  float most = max(at.x, at.y);
+  return at / (most * pow(pow(at.x / most, e) + pow(at.y / most, e), 1.0 / e));
+}
+
+// How far outside a rounded box's edge a point is, given how far past the
+// centre of its nearest corner it is, the corner being r across. In a corner
+// squarer than a circle's there's no formula for it: from the point of the
+// curve it's in line with, it's a few steps along the curve to the nearest.
+float outside(vec2 corner, float r, float e) {
+  if (e == 2.0 || r <= 0.0 || corner.x <= 0.0 || corner.y <= 0.0)
+    return length(max(corner, 0.0)) + min(max(corner.x, corner.y), 0.0) - r;
+  vec2 at = corner / r;
+  vec2 near = onto(at, e);
+  for (int i = 0; i < 6; i++) {
+    vec2 along = facing(near, e).yx * vec2(-1.0, 1.0);
+    near = onto(max(near + along * dot(at - near, along), 1e-6), e);
+  }
+  return sign(dot(at - near, facing(near, e))) * distance(at, near) * r;
+}
+
 // What's under the glass at a point: the media, if there is any, then each
 // layer over it, a rounded box of one colour, softened as far as the frost.
 vec4 seen(vec2 point, float level) {
@@ -83,8 +115,7 @@ vec4 seen(vec2 point, float level) {
   float feather = max(1.0, exp2(soft) * 0.5);
   for (int i = 0; i < 4; i++) {
     if (i >= count) break;
-    vec2 q = abs(point - boxes[i].xy) - boxes[i].zw + rounds[i];
-    float away = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rounds[i];
+    float away = outside(abs(point - boxes[i].xy) - boxes[i].zw + rounds[i], rounds[i], curves[i]);
     float cover = clamp(0.5 - away / feather, 0.0, 1.0) * paints[i].a;
     shown = shown * (1.0 - cover) + vec4(paints[i].rgb * cover, cover);
   }
@@ -94,13 +125,12 @@ vec4 seen(vec2 point, float level) {
 void main() {
   vec2 point = st * size;
   vec2 from = point - size * 0.5;
-  vec2 corner = abs(from) - size * 0.5 + radius;
-  float edge = length(max(corner, 0.0)) + min(max(corner.x, corner.y), 0.0) - radius;
+  float edge = outside(abs(from) - size * 0.5 + radius, radius, curve);
 
   // The way in from the rim, turned smoothly round each corner.
   vec2 round = abs(from) - size * 0.5 + turn;
   vec2 out_ = round.x > 0.0 && round.y > 0.0
-    ? sign(from) * normalize(round)
+    ? sign(from) * (curve == 2.0 ? normalize(round) : facing(round, curve))
     : round.x > round.y ? vec2(sign(from.x), 0.0) : vec2(0.0, sign(from.y));
 
   float x = clamp(-edge / max(depth, 0.001), 0.0, 1.0);
@@ -154,6 +184,7 @@ void main() {
 const UNIFORMS = [
   "size",
   "radius",
+  "curve",
   "turn",
   "depth",
   "bend",
@@ -171,6 +202,7 @@ const UNIFORMS = [
   "count",
   "boxes",
   "rounds",
+  "curves",
   "paints",
 ] as const;
 
@@ -555,7 +587,9 @@ export interface Optic {
 // A box the size of the lens with its corners, as a mask.
 const hole = (shape: Shape) =>
   `url("data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${shape.width} ${shape.height}' preserveAspectRatio='none'><rect width='${shape.width}' height='${shape.height}' rx='${shape.radius}'/></svg>`,
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${shape.width} ${shape.height}' preserveAspectRatio='none'>${
+      shape.exponent ? `<path d='${outline(shape)}'/>` : `<rect width='${shape.width}' height='${shape.height}' rx='${shape.radius}'/>`
+    }</svg>`,
   )}")`;
 
 /**
@@ -594,6 +628,7 @@ export function createOpticLens(glass: HTMLElement, media: Media | null, options
   });
   const boxes = new Float32Array(16);
   const rounds = new Float32Array(4);
+  const curves = new Float32Array(4);
   const paints = new Float32Array(16);
 
   let active = false;
@@ -641,7 +676,7 @@ export function createOpticLens(glass: HTMLElement, media: Media | null, options
     }
     cut = replaces ? hole(shape) : "";
     // Read again with nothing changed, as after each render, what's drawn still stands.
-    const now = [shape.width, shape.height, shape.radius, depth, bend, dispersion, blur, saturation, gain, zoom].join("|");
+    const now = [shape.width, shape.height, shape.radius, shape.exponent ?? 2, depth, bend, dispersion, blur, saturation, gain, zoom].join("|");
     if (now === was) return;
     was = now;
     last = "";
@@ -740,7 +775,9 @@ export function createOpticLens(glass: HTMLElement, media: Media | null, options
           ],
           count * 4,
         );
-        rounds[count] = Math.min(parseFloat(look.borderTopLeftRadius) || 0, each.offsetWidth / 2, each.offsetHeight / 2) * grown * density;
+        const cornered = shapeOf(each, look);
+        rounds[count] = (cornered?.radius ?? 0) * grown * density;
+        curves[count] = cornered?.exponent ?? 2;
         paints.set([r, g, b, alpha], count * 4);
         count++;
       }
@@ -760,7 +797,7 @@ export function createOpticLens(glass: HTMLElement, media: Media | null, options
         tint,
         backing?.version,
         count,
-        count ? boxes.subarray(0, count * 4).join() + rounds.subarray(0, count).join() + paints.subarray(0, count * 4).join() : "",
+        count ? boxes.subarray(0, count * 4).join() + rounds.subarray(0, count).join() + curves.subarray(0, count).join() + paints.subarray(0, count * 4).join() : "",
       ].join("|");
       if (key === last) return;
       last = key;
@@ -788,10 +825,12 @@ export function createOpticLens(glass: HTMLElement, media: Media | null, options
       if (count) {
         gl.uniform4fv(set.boxes, boxes);
         gl.uniform1fv(set.rounds, rounds);
+        gl.uniform1fv(set.curves, curves);
         gl.uniform4fv(set.paints, paints);
       }
       gl.uniform2f(set.size, width, height);
       gl.uniform1f(set.radius, shape.radius * scale);
+      gl.uniform1f(set.curve, shape.exponent ?? 2);
       gl.uniform1f(set.turn, round * scale);
       gl.uniform1f(set.depth, depth * scale);
       gl.uniform1f(set.bend, bend * scale);

@@ -2,6 +2,7 @@ import { Slider } from "glisse";
 import { useState, type ComponentType, type ReactNode } from "react";
 
 import Captioned from "../examples/backdrop";
+import Corners from "../examples/corners";
 import Lens from "../examples/lens";
 import { Code } from "../ui/code";
 import { Page, Props, type Prop } from "../ui/page";
@@ -56,6 +57,29 @@ function LensDemo({ height = 420 }: { height?: number }) {
       </div>
       <Preview code={sources["../examples/lens.tsx"]!} scene="sky" height={height}>
         <Lens {...lens} />
+      </Preview>
+    </>
+  );
+}
+
+/** Glass, a button and a segmented control, their corners shaped by the slider over them: round at 0, a squircle's at 1. */
+function CornersDemo() {
+  const [squircle, setSquircle] = useState(1);
+  // What the slider sets, as CSS has it: a round corner is superellipse(1), and a squircle's superellipse(2).
+  const shape = squircle <= 0 ? "round" : squircle >= 1 ? "squircle" : `superellipse(${(1 + squircle).toFixed(2)})`;
+  return (
+    <>
+      <div className="lens-settings" role="group" aria-label="Corners">
+        <div>
+          <span>
+            Squircle
+            <output>{shape}</output>
+          </span>
+          <Slider aria-label="Squircle" min={0} max={1} step={0.05} value={squircle} onValueChange={setSquircle} />
+        </div>
+      </div>
+      <Preview code={sources["../examples/corners.tsx"]!} scene="sky" height={400}>
+        <Corners shape={shape} />
       </Preview>
     </>
   );
@@ -166,6 +190,7 @@ const TOKENS: [string, string][] = [
   ["--lg-glass-zoom", "Over a picture, how much the glass magnifies it about its centre. 1 by default. Glass only."],
   ["--lg-rim-shine", "How bright the light on the rim is, from 0 to 1."],
   ["--lg-press-stretch", "Whether a drag stretches and squashes pressed glass: normal, the default, or none."],
+  ["--lg-corner-shape", "The shape of every corner: round, the default, or squircle."],
   ["--lg-fill", "The accent colour of filled buttons and sliders."],
   ["--lg-on", "A switch's colour when on."],
   ["--lg-destructive", "The colour of destructive actions."],
@@ -219,6 +244,22 @@ function Theming() {
         these, and drag.
       </p>
       <Example name="press" height={240} />
+      <h2 id="corners">Corners</h2>
+      <p>
+        Corners are round. For squircles, set <code>--lg-corner-shape</code> to <code>squircle</code>: on <code>:root</code> for the whole
+        app.
+      </p>
+      <Code>{`:root {
+  --lg-corner-shape: squircle;
+}`}</Code>
+      <CornersDemo />
+      <p>
+        For one piece of glass, set CSS's{" "}
+        <a href="https://developer.mozilla.org/en-US/docs/Web/CSS/corner-shape" target="_blank" rel="noreferrer">
+          <code>corner-shape</code>
+        </a>{" "}
+        on it instead. It works in Chrome and Edge 139 and Safari 27.3. Other browsers keep corners round.
+      </p>
       <h2 id="refraction">Refraction</h2>
       <p>
         Glass bends what's behind it. To turn that off, put <code>data-glisse-refraction="off"</code> on any ancestor:{" "}

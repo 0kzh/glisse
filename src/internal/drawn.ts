@@ -827,7 +827,7 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
     const frost = parseFloat(style.getPropertyValue("--lg-blur"));
     blur = Number.isFinite(frost) ? frost : 3;
     const density = Math.min(devicePixelRatio || 1, 2);
-    const key = [shape.width, shape.height, shape.radius, density, JSON.stringify(options)].join("|");
+    const key = [shape.width, shape.height, shape.radius, shape.exponent ?? 2, density, JSON.stringify(options)].join("|");
     if (key !== fieldKey) field = null;
     fieldKey = key;
     // Read again with nothing changed, as after each render, what's drawn still stands.

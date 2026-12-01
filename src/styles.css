@@ -175,6 +175,22 @@
   }
 }
 
+/* Corners */
+
+/* Corners are round unless --lg-corner-shape says otherwise: squircle, or
+   whatever else CSS's corner-shape takes. That property isn't handed down as
+   a custom one is, so everything of this library's takes its shape from the
+   one that is, and a control's parts are shaped as it is. The glass's rim,
+   its light and its bend follow whatever shape that comes to (see lens.ts).
+   Chrome and Edge shape corners from 139, and Safari from 27.3; elsewhere
+   they stay round. The selector weighs nothing, so a corner-shape set on any
+   one thing wins. */
+:where([class^="lg-"], [class*=" lg-"], .lg-input-trailing kbd, .lg-radio input, .lg-stepper button, .lg-select select, .lg-spinner > span),
+:where([class^="lg-"], [class*=" lg-"])::before,
+:where([class^="lg-"], [class*=" lg-"])::after {
+  corner-shape: var(--lg-corner-shape, round);
+}
+
 /* Glass */
 
 .lg-glass {
