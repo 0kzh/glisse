@@ -79,7 +79,8 @@ In Chromium, bending is most of what glass costs. Turn it off for a page with a 
 | Property | What it sets |
 | --- | --- |
 | `--lg-fill` | The accent colour of filled buttons and sliders. |
-| `--lg-on` | A switch's colour when on. |
+| `--lg-on` | A switch's track when on. |
+| `--lg-off` | A switch's track when off. |
 | `--lg-destructive` | The colour of destructive actions. |
 | `--lg-foreground` | Text and icons on glass. |
 

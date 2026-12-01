@@ -1189,9 +1189,11 @@
   border-radius: 999px;
 }
 
+/* Off, the track is the page's grey unless --lg-off says otherwise; on, it's
+   --lg-on, which fades in over it. */
 .lg-switch-track {
   inset: 6px 12px;
-  background: var(--lg-track);
+  background: var(--lg-off, var(--lg-track));
 }
 
 .lg-switch-fill {

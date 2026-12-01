@@ -192,7 +192,8 @@ const TOKENS: [string, string][] = [
   ["--lg-press-stretch", "Whether a drag stretches and squashes pressed glass: normal, the default, or none."],
   ["--lg-corner-shape", "The shape of every corner: round, the default, or squircle."],
   ["--lg-fill", "The accent colour of filled buttons and sliders."],
-  ["--lg-on", "A switch's colour when on."],
+  ["--lg-on", "A switch's track when on."],
+  ["--lg-off", "A switch's track when off."],
   ["--lg-destructive", "The colour of destructive actions."],
   ["--lg-foreground", "Text and icons on glass."],
 ];
