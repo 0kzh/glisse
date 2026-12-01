@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { Button, Glass } from "../src";
+import { Button, Glass, SegmentedControl } from "../src";
 import { alongRimMap, rimMap } from "../src/internal/refraction";
 
 const SAFARI = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
@@ -619,6 +619,77 @@ test("lights its rim as iOS does: a line at the very edge, lit from the top left
   const lit = pixel(rimMap({ width: 160, height: 56, radius: 28 }, 0.65, 3, [0, 0, 0, 0.08]), 80, 0);
   expect(lit[3]! / 255).toBeCloseTo(alpha(80, 0) + 0.08 * (1 - alpha(80, 0)), 2);
   expect(lit[0]).toBeGreaterThan(220);
+});
+
+test("lights a squircle's rim along its own curve, not a circle's", () => {
+  const round = rimMap({ width: 160, height: 56, radius: 28 }, 0.65, 3);
+  const squircle = rimMap({ width: 160, height: 56, radius: 28, exponent: 4 }, 0.65, 3, [0, 0, 0, 0.08]);
+  const alpha = ({ columns, data }: typeof round, x: number, y: number) => data[(Math.floor(y * 3) * columns + Math.floor(x * 3)) * 4 + 3]! / 255;
+  // Out from a corner's centre, towards the box's corner: a circle's edge is 28px out, a squircle's 28 × 2^(1/4), 33.3px.
+  const out = (map: typeof round, x: number, y: number, degrees: number, far: number) => {
+    const angle = (degrees * Math.PI) / 180;
+    return alpha(map, x + far * Math.cos(angle), y + far * Math.sin(angle));
+  };
+  expect(out(round, 28, 28, -135, 27.7)).toBeGreaterThan(0.45);
+  expect(out(round, 28, 28, -135, 33)).toBe(0);
+  expect(out(squircle, 28, 28, -135, 33)).toBeGreaterThan(0.45);
+  expect(out(squircle, 28, 28, -135, 27.7)).toBe(0);
+  expect(out(squircle, 28, 28, -135, 34.5)).toBe(0);
+  expect(out(squircle, 132, 28, 45, 33)).toBeGreaterThan(0.45);
+  // The other two corners are unlit, and show the edge line alone, along the same curve.
+  expect(out(squircle, 132, 28, -45, 33.1)).toBeGreaterThan(0.02);
+  expect(out(squircle, 132, 28, -45, 33.1)).toBeLessThan(0.1);
+  expect(out(squircle, 132, 28, -45, 27.7)).toBe(0);
+  // Along the straight top it's the rim it was.
+  for (const x of [40, 80, 120]) expect(alpha(squircle, x, 0.5)).toBeCloseTo(alpha(rimMap({ width: 160, height: 56, radius: 28 }, 0.65, 3, [0, 0, 0, 0.08]), x, 0.5), 9);
+
+  // A field's rim, lit along its top and bottom, keeps to the curve as well.
+  const field = alongRimMap({ width: 160, height: 56, radius: 28, exponent: 4 }, 0.5, 3);
+  const plain = alongRimMap({ width: 160, height: 56, radius: 28 }, 0.5, 3);
+  // 20px along the corner and 1px down: on a squircle's all but flat top, and outside a circle.
+  expect(alpha(field, 148, 1)).toBeGreaterThan(0.2);
+  expect(alpha(plain, 148, 1)).toBe(0);
+});
+
+test("glass whose corners are a squircle's is fitted with a lens of its own", () => {
+  browse(CHROME);
+  boxes = { round: new DOMRect(0, 0, 200, 100), squircle: new DOMRect(0, 0, 200, 100), named: new DOMRect(0, 0, 200, 100) };
+  render(
+    <div>
+      <style>{`.cornered { border-top-left-radius: 24px } .squircle { corner-top-left-shape: superellipse(2) }`}</style>
+      <Glass data-testid="round" className="cornered" />
+      <Glass data-testid="squircle" className="cornered squircle" />
+      <Glass data-testid="named" className="cornered squircle" />
+    </div>,
+  );
+  const lens = (id: string) => screen.getByTestId(id).style.getPropertyValue("--lg-filter");
+  expect(lens("round")).toMatch(/^url\("#/);
+  expect(lens("squircle")).toMatch(/^url\("#/);
+  // One map for each shape: the two squircles share theirs, and the round glass of the same size has another.
+  expect(lens("squircle")).not.toBe(lens("round"));
+  expect(lens("named")).toBe(lens("squircle"));
+});
+
+test("a segmented control's lifted lens is fitted for its corners' shape too", () => {
+  browse(CHROME);
+  const items = [
+    { value: "day", label: "Day" },
+    { value: "week", label: "Week" },
+  ];
+  const { container } = render(
+    <div>
+      <style>{`.lg-tab-lens { border-top-left-radius: 14px } .squircle .lg-tab-lens { corner-top-left-shape: superellipse(2) }`}</style>
+      <SegmentedControl aria-label="Round" items={items} defaultValue="day" />
+      <div className="squircle">
+        <SegmentedControl aria-label="Squircle" items={items} defaultValue="day" />
+      </div>
+    </div>,
+  );
+  // The lens bends what's behind it through a filter drawn for its shape: one for round corners, another for a squircle's.
+  const [round, squircle] = [...container.querySelectorAll<HTMLElement>(".lg-tab-lens")].map((lens) => lens.style.getPropertyValue("--lg-filter"));
+  expect(round).toMatch(/^url\("#glisse-selection-/);
+  expect(squircle).toMatch(/^url\("#glisse-selection-/);
+  expect(squircle).not.toBe(round);
 });
 
 test("lights a field's rim as macOS does: a line along the top and bottom edges with a glow inside it, and none at the ends", () => {
