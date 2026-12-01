@@ -1,7 +1,21 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 import { useLayout } from "./layout";
-import { createLens, distance, fitBackdropLens, onPress, shapeOf, unseen, whenCalm, whenIdle, type Lens, type LensOptions, type Shape } from "./lens";
+import {
+  createLens,
+  distance,
+  fitBackdropLens,
+  flat,
+  onPress,
+  REFRACTION,
+  shapeOf,
+  unseen,
+  whenCalm,
+  whenIdle,
+  type Lens,
+  type LensOptions,
+  type Shape,
+} from "./lens";
 import { createDrawnLens, drawsLens } from "./drawn";
 import { createOpticLens, drawsWhole } from "./optics";
 import { container, svg } from "./svg";
@@ -646,7 +660,9 @@ function onMoved(still: () => void): () => void {
 }
 
 // Marked content coming, going, or being marked: told once a frame, however
-// much of the page changed. And changing size, which may bring it under glass
+// much of the page changed. So is the bending being turned off or on (see
+// flat, in lens.ts), which changes what glass has behind it to bend: nothing,
+// or what's there. And changing size, which may bring it under glass
 // that had none of it: told once it has stopped, as a page being resized
 // changes the size of all of it on every frame.
 const finders = new Set<() => void>();
@@ -694,7 +710,7 @@ export function onBackdropChange(found: () => void): () => void {
         tell();
       });
     });
-    watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: [MARK] });
+    watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: [MARK, REFRACTION] });
     sizes = new ResizeObserver(() => {
       let changed = false;
       for (const [content, was] of sized) {
@@ -818,7 +834,8 @@ const VAST = 80_000;
  * set from React, on it or above it, take effect at once.
  *
  * Plain glass with `bendsBackdrop` false only frosts what's behind it, as
- * glass too large to bend does (see VAST).
+ * glass too large to bend does (see VAST), and as any glass does under
+ * `data-glisse-refraction="off"` (see flat, in lens.ts).
  */
 /**
  * The glass this stands on, if it's inside one. Glass on glass has the glass under it behind it, not the page: it's
@@ -867,7 +884,7 @@ export function useRefraction(ref: RefObject<HTMLElement | null>, selection = fa
             element,
             () => {
               paintRim(element);
-              if (bendsBackdrop && refractsBackdrop() && whole.offsetWidth * whole.offsetHeight <= VAST) {
+              if (bendsBackdrop && !flat(element) && refractsBackdrop() && whole.offsetWidth * whole.offsetHeight <= VAST) {
                 fitBackdropLens(element, GLASS, whole);
                 across = whole.offsetWidth;
                 down = whole.offsetHeight;
@@ -893,7 +910,9 @@ export function useRefraction(ref: RefObject<HTMLElement | null>, selection = fa
           );
     // A dialog opened over another has that one behind it, not the page's picture.
     const behind = () =>
-      bendsBackdrop && !element.hasAttribute("data-within") && !element.closest("dialog[data-over]") ? findBackdrop(element) : null;
+      bendsBackdrop && !flat(element) && !element.hasAttribute("data-within") && !element.closest("dialog[data-over]")
+        ? findBackdrop(element)
+        : null;
     let source: HTMLElement | null = null;
     // Content it has left, which it may come to stand within again.
     let left: HTMLElement | null = null;
@@ -918,8 +937,8 @@ export function useRefraction(ref: RefObject<HTMLElement | null>, selection = fa
     const hold = (next: HTMLElement | null) => {
       if (source) grown.unobserve(source);
       left = next ? null : (source ?? left);
-      // Not kept once it's gone from the page.
-      if (!left?.isConnected) left = null;
+      // Not kept once it's gone from the page, nor by flat glass, which is told when it's to bend again.
+      if (!left?.isConnected || flat(element)) left = null;
       source = next;
       if (source) grown.observe(source);
       stood = [];
@@ -970,7 +989,14 @@ export function useRefraction(ref: RefObject<HTMLElement | null>, selection = fa
     refit.current = () => fitting.refit();
     grown.observe(element);
     const stopWatching = onThemeChange(() => paintRim(element, false, true));
-    const stopFinding = onBackdropChange(find);
+    // Turned flat, or back, it's fitted again even with nothing marked behind it: its own backdrop is what it bent.
+    let level = flat(element);
+    const stopFinding = onBackdropChange(() => {
+      find();
+      if (level === flat(element)) return;
+      level = !level;
+      fitting.refit();
+    });
     return () => {
       refit.current = null;
       grown.disconnect();
@@ -1003,7 +1029,19 @@ export function refractSelection(element: HTMLElement, bendsBackdrop: boolean): 
   const properties = bendsBackdrop ? SELECTION_PROPERTIES : SELECTION_PROPERTIES.filter((name) => name !== "--lg-filter");
   const fit = () => fitSelection(element, bendsBackdrop && refractsBackdrop());
   // Its rims are fitted as it's first laid out, as plain glass's is painted: it isn't seen without them.
-  return refitting(element, fit, properties, () => element.style.getPropertyValue("--lg-rim") || fit()).stop;
+  const fitting = refitting(element, fit, properties, () => element.style.getPropertyValue("--lg-rim") || fit());
+  if (!bendsBackdrop) return fitting.stop;
+  // Turned flat, or back, it's fitted again: what it bends with is taken from it, or given back.
+  let level = flat(element);
+  const stopWatching = onBackdropChange(() => {
+    if (level === flat(element)) return;
+    level = !level;
+    fitting.refit();
+  });
+  return () => {
+    stopWatching();
+    fitting.stop();
+  };
 }
 
 interface Selection {
@@ -1166,7 +1204,8 @@ function fitSelection(element: HTMLElement, filtered: boolean): void {
     corner.endsWith("%") ? (Math.min(width, height) * parseFloat(corner)) / 100 : parseFloat(corner),
   );
   const { filter, rim, brightRim } = selectionLens(width, height, radius);
-  if (filtered) element.style.setProperty("--lg-filter", filter);
+  if (filtered && flat(element)) element.style.removeProperty("--lg-filter");
+  else if (filtered) element.style.setProperty("--lg-filter", filter);
   element.style.setProperty("--lg-rim", rim);
   element.style.setProperty("--lg-rim-bright", brightRim);
 }

@@ -698,6 +698,12 @@ export function shapeOf(glass: HTMLElement, style: CSSStyleDeclaration = getComp
   return { width, height, radius };
 }
 
+/** What says whether glass bends: `data-glisse-refraction="off"`, on it or on anything above it, and the nearest one says. */
+export const REFRACTION = "data-glisse-refraction";
+
+/** Whether the glass is to stay flat: frosted, tinted and lit at its rim, but bending nothing. */
+export const flat = (glass: Element): boolean => glass.closest(`[${REFRACTION}]`)?.getAttribute(REFRACTION) === "off";
+
 /** What a lens reads off its glass: how far it reaches, in px, and how far its colours split. */
 export function tuning(
   style: CSSStyleDeclaration,
@@ -722,7 +728,10 @@ function fit(glass: HTMLElement, options: LensOptions, sized: HTMLElement = glas
   const shape = sized === glass ? shapeOf(glass, style) : shapeOf(sized);
   if (!shape) return null;
   const { width, height, radius } = shape;
-  const { reach, dispersion, page } = tuning(style, shape, options);
+  const { reach: bent, dispersion, page } = tuning(style, shape, options);
+  // Flat glass keeps its lens, for the light on its rim, and bends nothing through it.
+  const bends = !flat(glass);
+  const reach = bends ? bent : 0;
   const shine = options.paintsLight ? 0 : options.shine === undefined ? page : Math.sign(page) * options.shine;
   const density = Math.min(devicePixelRatio || 1, 2);
   // Glass that paints its own light uses only where the map bends, which is
@@ -731,7 +740,7 @@ function fit(glass: HTMLElement, options: LensOptions, sized: HTMLElement = glas
   const light = options.edgeWidth === undefined ? theme : { ...theme, edgeWidth: options.edgeWidth };
   const key = [width, height, radius, density, JSON.stringify(light), JSON.stringify(options)].join("|");
   const maps = encode(key, () => lensMap(shape, options, light, density));
-  const blur = options.blur ?? 0;
+  const blur = bends ? (options.blur ?? 0) : 0;
   // The page's shine is negative on a light page.
   const ink: Ink | undefined = options.ink ? (page < 0 ? "light" : "dark") : undefined;
   return maps ? { maps, key: `${key}|${shine}|${ink}`, shine, ink, blur, reach, dispersion, width, height } : null;

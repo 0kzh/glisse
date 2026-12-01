@@ -242,6 +242,28 @@ test("--lg-switch-bend sets how far a switch's rim bends, and the slider's knob 
   fireEvent.pointerCancel(toggle, pointer);
 });
 
+test("under data-glisse-refraction off a switch's lifted thumb bends nothing, and bends as before once that's gone", () => {
+  browse(CHROME);
+  const { container } = render(
+    <div data-glisse-refraction="off">
+      <Switch aria-label="Wi-Fi" />
+    </div>,
+  );
+  const toggle = screen.getByRole("switch");
+  const inset = toggle.querySelector<HTMLElement>(".lg-switch-inset")!;
+  const reach = () => Number(filterOf(inset)!.querySelector("feDisplacementMap")!.getAttribute("scale"));
+
+  fireEvent.pointerDown(toggle, pointer);
+  expect(reach()).toBe(0);
+  fireEvent.pointerCancel(toggle, pointer);
+
+  // Read each time it lifts.
+  container.firstElementChild!.removeAttribute("data-glisse-refraction");
+  fireEvent.pointerDown(toggle, pointer);
+  expect(reach()).toBeGreaterThan(0);
+  fireEvent.pointerCancel(toggle, pointer);
+});
+
 test("a lifted tab bar lens shows the labels in full colour, refracted, in place of the labels under it", () => {
   browse(CHROME);
   const items = [

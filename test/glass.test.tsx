@@ -974,3 +974,59 @@ test("glass with no shape when it's drawn, in a dialog yet to open, takes its ri
   expect(glass.hasAttribute("data-rim")).toBe(true);
   expect(glass.style.getPropertyValue("--lg-rim")).toMatch(/^url\("data:image\/png/);
 });
+
+test("under data-glisse-refraction off glass keeps its rim and bends nothing, and bends again once that's on", async () => {
+  browse(CHROME);
+  boxes = { glass: new DOMRect(0, 0, 200, 100) };
+  const { container } = render(
+    <div data-glisse-refraction="off">
+      <Glass data-testid="glass" />
+    </div>,
+  );
+  const around = container.firstElementChild!;
+  const glass = screen.getByTestId("glass");
+  expect(glass.style.getPropertyValue("--lg-rim")).toMatch(/^url\("data:image\/png/);
+  expect(glass.style.getPropertyValue("--lg-filter")).toBe("");
+
+  // Told of it as it changes, with no render.
+  around.setAttribute("data-glisse-refraction", "on");
+  await Promise.resolve();
+  nextFrame();
+  expect(glass.style.getPropertyValue("--lg-filter")).toMatch(/^url\("#/);
+
+  around.setAttribute("data-glisse-refraction", "off");
+  await Promise.resolve();
+  nextFrame();
+  expect(glass.style.getPropertyValue("--lg-filter")).toBe("");
+  expect(glass.style.getPropertyValue("--lg-rim")).toMatch(/^url\("data:image\/png/);
+});
+
+test.each([
+  ["Safari", SAFARI],
+  ["Chromium", CHROME],
+])("in %s, flat glass leaves marked content behind it alone, and the nearest setting above it is the one that says", async (_, userAgent) => {
+  browse(userAgent);
+  boxes = { flat: new DOMRect(40, 40, 200, 100), bent: new DOMRect(40, 160, 200, 100) };
+  render(
+    <div data-glisse-refraction="off">
+      <p data-glisse-backdrop>Behind</p>
+      <Glass data-testid="flat" />
+      <div data-glisse-refraction="on">
+        <Glass data-testid="bent" />
+      </div>
+    </div>,
+  );
+  // One lens over the content: the glass that's been turned back on.
+  expect(filterOf(marked())?.querySelectorAll("feImage")).toHaveLength(3);
+
+  document.querySelector("[data-glisse-refraction='on']")!.setAttribute("data-glisse-refraction", "off");
+  await Promise.resolve();
+  nextFrame();
+  expect(filterOf(marked())).toBeNull();
+  for (const name of ["flat", "bent"]) expect(screen.getByTestId(name).style.getPropertyValue("--lg-rim")).toMatch(/^url\("data:image\/png/);
+
+  document.querySelector("[data-glisse-refraction]")!.removeAttribute("data-glisse-refraction");
+  await Promise.resolve();
+  nextFrame();
+  expect(filterOf(marked())?.querySelectorAll("feImage")).toHaveLength(3);
+});
