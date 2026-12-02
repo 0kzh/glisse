@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef, forwardRef, type AnchorHTMLAttributes } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -12,12 +12,12 @@ const items = [
   { value: "month", label: "Month" },
 ];
 
-function touchTabs({ navigation = false, controlled = false } = {}) {
+function touchTabs({ navigation = false, controlled = false, elastic = false, name = "Range" } = {}) {
   const onValueChange = vi.fn();
   const entries = navigation ? items.map((item) => ({ ...item, href: `#${item.value}` })) : items;
-  render(<TabBar aria-label="Range" items={entries} defaultValue="day" value={controlled ? "day" : undefined} onValueChange={onValueChange} />);
-  const bar = screen.getByRole(navigation ? "navigation" : "tablist", { name: "Range" });
-  const day = screen.getByRole(navigation ? "link" : "tab", { name: "Day" });
+  render(<TabBar aria-label={name} items={entries} defaultValue="day" value={controlled ? "day" : undefined} onValueChange={onValueChange} elastic={elastic} />);
+  const bar = screen.getByRole(navigation ? "navigation" : "tablist", { name });
+  const day = within(bar).getByRole(navigation ? "link" : "tab", { name: "Day" });
   const lens = bar.querySelector<HTMLElement>(".lg-tab-lens")!;
   bar.style.padding = "4px";
   bar.style.setProperty("--lg-lens-grow-x", "27px");
@@ -93,6 +93,51 @@ test("follows a mouse that leaves the bar before the drag starts", () => {
   fireEvent.pointerUp(document.body, { ...mouse, clientX: 400, clientY: 320 });
   expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
   expect(bar.hasAttribute("data-lifted")).toBe(false);
+});
+
+test("elastic drag moves the entire bar by a bounded amount and releases it", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const { bar, day, pointer, onValueChange } = touchTabs({ elastic: true });
+  const shift = () => parseFloat(bar.style.getPropertyValue("--lg-tab-bar-shift"));
+  fireEvent.pointerDown(day, pointer);
+  fireEvent.pointerMove(day, { ...pointer, clientX: pointer.clientX + 84 });
+  await vi.waitFor(() => expect(shift()).toBeCloseTo(1.38, 1));
+  fireEvent.pointerMove(day, { ...pointer, clientX: pointer.clientX + 420 });
+  await vi.waitFor(() => expect(shift()).toBeCloseTo(5.5, 1));
+  expect(shift()).toBeLessThanOrEqual(5.5);
+  fireEvent.pointerUp(bar, { ...pointer, clientX: pointer.clientX + 420 });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
+  await vi.waitFor(() => expect(bar.style.getPropertyValue("--lg-tab-bar-shift")).toBe(""));
+});
+
+test("reduced motion skips the elastic shift while preserving drag selection", () => {
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  const { bar, day, pointer, onValueChange } = touchTabs({ elastic: true });
+  fireEvent.pointerDown(day, pointer);
+  fireEvent.pointerMove(day, { ...pointer, clientX: pointer.clientX + 168 });
+  expect(bar.style.getPropertyValue("--lg-tab-bar-shift")).toBe("");
+  fireEvent.pointerUp(bar, { ...pointer, clientX: pointer.clientX + 168 });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
+});
+
+test("elastic tabs glide more slowly across a click without delaying selection", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const standard = touchTabs();
+  const elastic = touchTabs({ elastic: true, name: "Elastic range" });
+  const position = (lens: HTMLElement) => Number(lens.style.transform.match(/^translateX\(([^p]+)px\)/)?.[1] ?? 0);
+  for (const { bar, lens, pointer, onValueChange } of [standard, elastic]) {
+    const month = within(bar).getByRole("tab", { name: "Month" });
+    const lastTab = { ...pointer, clientX: 234 };
+    fireEvent.pointerDown(month, lastTab);
+    fireEvent.pointerUp(month, lastTab);
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
+    expect(month.getAttribute("aria-selected")).toBe("true");
+    expect(position(lens)).toBe(0);
+  }
+  await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+  expect(position(elastic.lens)).toBeGreaterThan(0);
+  expect(position(elastic.lens)).toBeLessThan(position(standard.lens));
+  await vi.waitFor(() => expect(position(elastic.lens)).toBeCloseTo(168, 1));
 });
 
 test("keeps a held touch from scrolling the page, but lets a quick swipe scroll", () => {

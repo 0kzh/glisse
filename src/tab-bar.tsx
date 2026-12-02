@@ -19,6 +19,8 @@ export interface TabBarProps extends Omit<HTMLAttributes<HTMLDivElement>, "defau
   onValueChange?: (value: string) => void;
   /** The component used for tabs with an `href`, such as Next.js's `Link`. */
   link?: ElementType;
+  /** Let the whole bar follow a drag slightly and give clicks a softer glide. */
+  elastic?: boolean;
 }
 
 /**
