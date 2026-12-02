@@ -390,6 +390,7 @@ const COMPONENTS: Record<string, Doc> = {
       { name: "defaultValue", type: "string | null", description: "The tab selected at first, when uncontrolled." },
       { name: "onValueChange", type: "(value: string) => void", description: "Called when a tab is chosen." },
       { name: "link", type: "ElementType", default: `"a"`, description: "The component for tabs with an href, such as a router's Link." },
+      { name: "elastic", type: "boolean", description: "Let the whole bar follow a drag slightly and give clicks a softer glide." },
       NATIVE("HTMLAttributes<HTMLDivElement>"),
     ],
   },

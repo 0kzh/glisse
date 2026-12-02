@@ -533,6 +533,12 @@
   pointer-events: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .lg-tab-bar[data-elastic] {
+    translate: var(--lg-tab-bar-shift, none);
+  }
+}
+
 /* A tab bar's glass, and a segmented control's, is the field's (see Input):
    its tint, saturation and gain, its rim lit along the top and bottom, and
    its faint hairline outside. */

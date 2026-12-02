@@ -41,6 +41,7 @@ export interface SegmentsProps extends Omit<HTMLAttributes<HTMLDivElement>, "def
   defaultValue?: string | null;
   onValueChange?: (value: string) => void;
   link?: ElementType;
+  elastic?: boolean;
 }
 
 interface Parts {
@@ -65,6 +66,8 @@ interface Controller {
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
 const REST = [1024, 58.9, 676, 47.8] as const;
+const GLIDE = [320, 36] as const;
+const RAIL_TRAVEL = 5.5;
 // How far the lens lifts before it drops under the labels on a light page.
 const UNDER = 0.5;
 const DRAG = [2500, 94, 576, 44.2] as const;
@@ -110,7 +113,7 @@ function attach(
   options: LensOptions,
   bendsBackdrop: boolean,
   select: (index: number) => void,
-  ahead = true,
+  { ahead = true, elastic = false } = {},
 ): Controller {
   const tabs = [...labels.querySelectorAll<HTMLElement>(".lg-tab")];
   let slot = 0;
@@ -192,10 +195,17 @@ function attach(
     state.lift = value;
     paint();
   });
+  const rail = elastic ? createSpring(0, 260, 24, (value) => {
+    const shift = Math.round(clamp(value, -RAIL_TRAVEL, RAIL_TRAVEL) * 100) / 100;
+    if (shift === 0) bar.style.removeProperty("--lg-tab-bar-shift");
+    else bar.style.setProperty("--lg-tab-bar-shift", `${shift}px`);
+  }) : null;
+  const motionPreference = elastic ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   const move = (target: number, lifted: boolean, instant = false) => {
     const [slideStiffness, slideDamping, liftStiffness, liftDamping] = gesture ? DRAG : REST;
-    x.tune(slideStiffness, slideDamping);
+    const [stiffness, damping] = elastic && !gesture?.moved ? GLIDE : [slideStiffness, slideDamping];
+    x.tune(stiffness, damping);
     lift.tune(liftStiffness, liftDamping);
     x.set(target, instant);
     lift.set(lifted ? 1 : 0, instant);
@@ -224,9 +234,10 @@ function attach(
     lens.style.setProperty("--lg-x", `${clamp(((x - padding - inset - state.x) / width) * 100, 0, 100)}%`);
   };
 
-  const release = () => {
+  const release = (instant = false) => {
     const old = gesture;
     gesture = null;
+    if (old?.moved) rail?.set(0, instant);
     delete bar.dataset.lifted;
     delete lens.dataset.pressed;
     if (old && bar.hasPointerCapture(old.id)) bar.releasePointerCapture(old.id);
@@ -276,7 +287,15 @@ function attach(
       gesture.moved = true;
       bar.setPointerCapture(event.pointerId);
     }
-    if (gesture.moved) move(position(event), true);
+    if (gesture.moved) {
+      move(position(event), true);
+      if (rail && slot > 0 && !motionPreference?.matches) {
+        const delta = (event.clientX - gesture.x) / (gesture.scale * slot);
+        // A small pull barely moves the rail; longer pulls ease towards 5.5px.
+        const pull = -Math.expm1(-0.29 * delta * delta);
+        rail.set(Math.sign(delta) * RAIL_TRAVEL * pull);
+      }
+    }
     light(event, gesture.box, gesture.scale);
   };
 
@@ -347,7 +366,7 @@ function attach(
   const reset = () => {
     cancelAnimationFrame(settleFrame);
     settleFrame = 0;
-    release();
+    if (!release(true)?.moved) rail?.set(0, true);
     settle(true);
   };
   const onVisibilityChange = () => {
@@ -394,6 +413,8 @@ function attach(
       cancelAnimationFrame(settleFrame);
       x.stop();
       lift.stop();
+      rail?.stop();
+      if (rail) bar.style.removeProperty("--lg-tab-bar-shift");
       refraction.destroy();
       backdrop?.destroy();
       observer.disconnect();
@@ -455,7 +476,7 @@ function rehearse(bar: HTMLElement, options: LensOptions, bendsBackdrop: boolean
       options,
       bendsBackdrop,
       () => {},
-      false,
+      { ahead: false },
     );
     instance.setActive(index);
     let step = 0;
@@ -502,6 +523,7 @@ export const Segments: ForwardRefExoticComponent<SegmentsProps & RefAttributes<H
   defaultValue = null,
   onValueChange,
   link: Link = "a",
+  elastic = false,
   className,
   style,
   ...props
@@ -555,6 +577,7 @@ export const Segments: ForwardRefExoticComponent<SegmentsProps & RefAttributes<H
         const item = latest.current.items[index];
         if (item) latest.current.setValue(item.value);
       },
+      { elastic },
     );
     instance.setActive(latest.current.selected);
     controller.current = instance;
@@ -562,7 +585,7 @@ export const Segments: ForwardRefExoticComponent<SegmentsProps & RefAttributes<H
       instance.destroy();
       controller.current = null;
     };
-  }, [signature, segmented]);
+  }, [signature, segmented, elastic]);
 
   useLayout(() => {
     controller.current?.setActive(selected);
@@ -573,6 +596,7 @@ export const Segments: ForwardRefExoticComponent<SegmentsProps & RefAttributes<H
       ref={barRef}
       role={segmented ? "radiogroup" : navigation ? "navigation" : "tablist"}
       data-icons={icons ? "" : undefined}
+      data-elastic={elastic ? "" : undefined}
       className={cx(segmented ? "lg-segmented" : "lg-tab-bar", className)}
       style={{ ...style, "--lg-index": Math.max(selected, 0), "--lg-tabs": items.length } as CSSProperties}
       {...props}
