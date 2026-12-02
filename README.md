@@ -37,6 +37,8 @@ See every component, with live examples and code, at [glisse.kelvinzhang.ca](htt
 npx skills add 0kzh/glisse
 ```
 
+Claude Code: `/plugin marketplace add 0kzh/glisse`, then `/plugin install glisse@glisse`. Codex: add `0kzh/glisse` as a plugin marketplace (`.agents/plugins/marketplace.json`).
+
 ## Docs site
 
 The docs live in `site/`, and run against the library's source:
