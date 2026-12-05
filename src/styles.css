@@ -1309,6 +1309,21 @@
   scale: 0.6;
 }
 
+/* A range input runs from the right in a right-to-left page, and the fill, which
+   starts at the inline start, follows it. The thumb is placed from the left, so
+   there it's measured from the right instead, to stay under the fill's end. */
+.lg-slider:dir(rtl) .lg-slider-thumb {
+  left: auto;
+  right: calc((100% - 36px) * var(--lg-progress) - 12px);
+}
+
+@supports not selector(:dir(rtl)) {
+  .lg-slider:is([dir="rtl"], [dir="rtl"] *) .lg-slider-thumb {
+    left: auto;
+    right: calc((100% - 36px) * var(--lg-progress) - 12px);
+  }
+}
+
 .lg-slider input {
   position: relative;
   z-index: 1;
