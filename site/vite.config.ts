@@ -4,12 +4,29 @@ import { fileURLToPath } from "node:url";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite";
 
+const library = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+
 // The site runs against the library's source, so a change to the glass shows here at once.
 export default defineConfig({
   // The version of the library the site is built from, shown by its name until npm says what the latest is.
   define: { __GLISSE_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version) },
   plugins: [
     react(),
+    {
+      // The library adds its styles once, as it's first imported, so an edit to them would
+      // otherwise need a reload to show. In dev, the edited styles go straight into their tag.
+      name: "styles-hot",
+      apply: "serve",
+      transform(code, id) {
+        if (id !== library) return;
+        return `${code}
+import.meta.hot?.accept("./styles.css?inline", (styles) => {
+  const tag = document.getElementById("glisse-styles");
+  if (tag && styles) tag.textContent = styles.default;
+});
+`;
+      },
+    },
     {
       // The library adds its styles as it's imported. A build that has shaken that out as unused shows bare controls.
       name: "styles-kept",
@@ -21,7 +38,7 @@ export default defineConfig({
     },
   ],
   resolve: {
-    alias: { glisse: fileURLToPath(new URL("../src/index.ts", import.meta.url)) },
+    alias: { glisse: library },
     dedupe: ["react", "react-dom"],
   },
   // As the library's own build does (see tsdown.config.ts): :dir() rewritten as a list of
