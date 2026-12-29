@@ -1,5 +1,7 @@
 export interface Spring {
   paint(): void;
+  /** How fast it's moving, in its units a second. */
+  velocity(): number;
   /** Heads for `target`: at once if `instant`, and thrown at `velocity`, in its units a second, where a drag let go of it. */
   set(target: number, instant?: boolean, velocity?: number): void;
   tune(stiffness: number, damping: number): void;
@@ -16,13 +18,18 @@ interface State {
 }
 
 const moving = new Set<State>();
+// What moves with the springs, each frame after them (see follow).
+const followers = new Set<(dt: number) => boolean>();
+// What's to be painted once they've all moved (see together).
+const waiting = new Set<() => void>();
+let ticking = false;
 
 // When a spring last moved or was set moving. One that's had no frame
 // since, as on a page that isn't shown, isn't moving anything.
 let stirred = -Infinity;
 
 /** Whether any spring is in flight: something on the page is moving. */
-export const springing = (): boolean => moving.size > 0 && within(stirred, 250);
+export const springing = (): boolean => moving.size + followers.size > 0 && within(stirred, 250);
 
 /** Whether `since`, a time by the clock, was less than `span` milliseconds ago. A clock set back counts as long ago. */
 export function within(since: number, span: number): boolean {
@@ -66,6 +73,7 @@ function tick(time: number): void {
   stirred = Date.now();
   const dt = Math.min(0.1, Math.max(0, (time - last) / 1000));
   last = time;
+  ticking = true;
   for (const s of moving) {
     advance(s, dt);
     if (Math.abs(s.value - s.target) < 1e-4 && Math.abs(s.velocity) < 1e-3) {
@@ -75,7 +83,44 @@ function tick(time: number): void {
     }
     s.paint(s.value);
   }
-  if (moving.size) frame = requestAnimationFrame(tick);
+  for (const step of followers) if (!step(dt)) followers.delete(step);
+  ticking = false;
+  const paints = [...waiting];
+  waiting.clear();
+  for (const paint of paints) paint();
+  if (moving.size + followers.size && !frame) frame = requestAnimationFrame(tick);
+}
+
+function run(): void {
+  stirred = Date.now();
+  if (frame) return;
+  // Measure from the start of the current frame, so the next one
+  // already shows a frame's worth of motion.
+  if (!ticking) last = Number(document.timeline?.currentTime ?? performance.now());
+  frame = requestAnimationFrame(tick);
+}
+
+/**
+ * A paint shared by several springs: called by each as it moves, it runs once
+ * for the frame, after they all have. Out of a frame, as when one is set at
+ * once, it runs there and then.
+ */
+export const together = (paint: () => void) => (): void => {
+  if (ticking) waiting.add(paint);
+  else paint();
+};
+
+/** Has `step` called on each frame once the springs have moved, with the seconds since the last, until it returns false. */
+export function follow(step: (dt: number) => boolean): { start(): void; stop(): void } {
+  return {
+    start() {
+      followers.add(step);
+      run();
+    },
+    stop: () => {
+      followers.delete(step);
+    },
+  };
 }
 
 export function prefersReducedMotion(): boolean {
@@ -91,6 +136,7 @@ export function createSpring(
   const s: State = { value, target: value, velocity: 0, stiffness, damping, paint };
   return {
     paint: () => paint(s.value),
+    velocity: () => s.velocity,
     set(target, instant = false, velocity) {
       s.target = target;
       if (velocity !== undefined) s.velocity = velocity;
@@ -102,13 +148,7 @@ export function createSpring(
         return;
       }
       moving.add(s);
-      stirred = Date.now();
-      if (!frame) {
-        // Measure from the start of the current frame, so the next one
-        // already shows a frame's worth of motion.
-        last = Number(document.timeline?.currentTime ?? performance.now());
-        frame = requestAnimationFrame(tick);
-      }
+      run();
     },
     tune(nextStiffness, nextDamping) {
       s.stiffness = nextStiffness;

@@ -21,10 +21,12 @@ import {
 import { useControllable } from "./controllable";
 import { cx } from "./cx";
 import { held } from "./hold";
+import { createJelly, SEGMENT_GIVE, TAB_GIVE } from "./jelly";
 import { useLayout } from "./layout";
 import { createBackdropLens, createLens, quiet, understudy, unseen, type LensOptions } from "./lens";
 import { kindOf, refractSelection, refractsBackdrop, rehearsing, useRefraction } from "./refraction";
-import { createSpring } from "./spring";
+import { createSpring, prefersReducedMotion, together } from "./spring";
+import { createSwell } from "./swell";
 
 /** One choice: a tab bar's tab, which may have an icon or a link, or a segment. */
 export interface SegmentItem {
@@ -64,51 +66,89 @@ interface Controller {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
-const REST = [1024, 58.9, 676, 47.8] as const;
 // How far the lens lifts before it drops under the labels on a light page.
 const UNDER = 0.5;
-const DRAG = [2500, 94, 576, 44.2] as const;
+// The lens slides and lifts as iOS 26.1's does, by springs fitted to UIKit's
+// own, traced a frame at a time: softly to a tab, a little past it and back,
+// and close behind a drag. A segmented control's are a tab bar's.
+const REST = [240, 26, 627, 49.5] as const;
+const DRAG = [876, 48.1, 627, 49.5] as const;
+// Dragged past its end, a segmented control's lens goes on as if on a rubber
+// band: for each px, this much at first, and never this far in all.
+const BAND = 0.55;
+const FURTHEST = 12;
+// Let go of, the lens stays lifted until it has slowed to this, in px
+// a second, and for this long, in ms, after its press, however quick the tap.
+const SLOW = 150;
+const LIFTED = 250;
 
 // Lifted, the selection is a lens over the labels, bending them at its rim
-// as iOS 26.1's tab bar lens does, measured at 3x through gradient and dot
-// icons: what's 11px in is drawn out to the rim, pulled 7px at the edge, so
-// what crosses the rim smears along it, softened, and split into colours,
-// red furthest out. The split is twice iOS's 2 to 3px, and softened as far,
-// so its colours run into each other as a rainbow that's seen at a bar's own
-// size. The labels are ink (see lens.ts), so black and white labels split
-// too. No dome, no splay. The light on its rim lifts and settles with it, as
-// iOS's does: gone by the time the lens is the selection's size again.
-// --lg-tab-bend overrides the strength, --lg-tab-dispersion the split.
+// as iOS 26.1's tab bar lens does, by the numbers UIKit gives it, each a
+// share of its 70pt: the labels pulled in 17.5pt at the edge, over 11.2pt,
+// and split into colours. The split is twice iOS's, a nineteenth of the lens:
+// iOS blends seven colours, and three as close wash out. The labels are ink
+// (see lens.ts), so black and white labels split too. The light on its rim
+// lifts and settles with it, as iOS's does: gone by the time the lens is the
+// selection's size again. --lg-tab-bend overrides the strength,
+// --lg-tab-dispersion the split.
 const LENS: LensOptions = {
-  strength: 0.2,
+  strength: 0.5,
   strengthProperty: "--lg-tab-bend",
-  dispersion: 4,
+  dispersion: 2.1,
   dispersionProperty: "--lg-tab-dispersion",
-  depth: 4,
+  curves: [[17.5 / 70, 11.2 / 70]],
+  depth: 0,
   dome: 0,
   splay: 1,
   ink: true,
-  blur: 3,
+  blur: 0.6,
   lightLifts: true,
 };
 
-// A segmented control's lens bends its labels with Aave's toggle group's
-// shape: a narrower band and a little dispersion.
-// --lg-segment-bend overrides the strength.
-const SEGMENT_LENS: LensOptions = {
-  strength: 0.3,
-  strengthProperty: "--lg-segment-bend",
-  dispersion: 0.1,
-  depth: 2.5,
+// What's behind the lens, the bar's glass and the page, it bends with two
+// curves at once, as iOS's does: pulled in 17.5pt over the outermost 7, and
+// pushed out 9pt over 36. Between them the page shows in a band inside its
+// top and bottom, where the lens stands past the bar. It never reaches past
+// the lens, which is all a browser gives it to bend. What it bends stays as
+// sharp as iOS's: an edge in that band is under a px wide.
+const BEHIND: LensOptions = {
+  strength: (2 * (17.5 - 9)) / 70,
+  dispersion: 1.05,
+  curves: [
+    [17.5 / 70, 7 / 70],
+    [-9 / 70, 36 / 70],
+  ],
+  depth: 0,
   dome: 0,
   splay: 1,
-  lightLifts: true,
+  blur: 0.28,
+};
+
+// A segmented control's lens bends its labels just as far in px, being 44pt
+// tall where a tab bar's is 70: as UIKit has it, again with twice its split.
+// --lg-segment-bend overrides the strength.
+const SEGMENT_LENS: LensOptions = {
+  ...LENS,
+  strength: 35 / 44,
+  strengthProperty: "--lg-segment-bend",
+  dispersion: 1.32,
+  dispersionProperty: undefined,
+  curves: [[17.5 / 44, 11.2 / 44]],
+};
+
+// And what's behind it, as a tab bar's does.
+const BEHIND_SEGMENT: LensOptions = {
+  ...BEHIND,
+  strength: (2 * (17.5 - 9)) / 44,
+  dispersion: 0.66,
+  curves: [
+    [17.5 / 44, 7 / 44],
+    [-9 / 44, 36 / 44],
+  ],
 };
 
 function attach(
   { bar, glass, thumb, labels, lensed, lens, tint, row }: Parts,
-  options: LensOptions,
-  bendsBackdrop: boolean,
   select: (index: number) => void,
   ahead = true,
 ): Controller {
@@ -124,14 +164,20 @@ function attach(
   let active = -1;
   let shown = false;
   let settleFrame = 0;
-  let gesture: { id: number; x: number; anchor: number; moved: boolean; box: DOMRect; scale: number; at: number } | null = null;
+  // A segmented control has a thumb, and a tab bar none. Both lenses give as
+  // they move, but only a tab bar gives as a whole under a press.
+  const segmented = !!thumb;
+  const swell = segmented ? null : createSwell(bar);
+  let gesture: { id: number; x: number; y: number; anchor: number; carries: boolean; moved: boolean; box: DOMRect; scale: number; at: number } | null = null;
   const state = { x: 0, lift: 0 };
+  // Whether the lens, let go of, has yet to land.
+  let landing = false;
   // Through the lifted lens, the labels in full colour stand in for the tint,
   // refracted; at rest the tint shows the selected label.
-  const refraction = createLens(lens, lensed, options, labels);
-  // On a light page the lifted lens also bends what's behind it, the bar's
-  // glass and the page, with the same lens, where the browser can.
-  const backdrop = bendsBackdrop && refractsBackdrop() ? createBackdropLens(lens, options) : null;
+  const refraction = createLens(lens, lensed, segmented ? SEGMENT_LENS : LENS, labels);
+  // The lifted lens also bends what's behind it, the bar's glass and the
+  // page, where the browser can.
+  const backdrop = refractsBackdrop() ? createBackdropLens(lens, segmented ? BEHIND_SEGMENT : BEHIND) : null;
   let lensing = false;
 
   // Whether the selection is off the selected tab (data-away). Over it,
@@ -152,9 +198,11 @@ function attach(
   };
 
   const paint = () => {
-    const { x, lift } = state;
-    const sx = 1 + (growX / width) * lift;
-    const sy = 1 + (growY / height) * lift;
+    const { lift } = state;
+    const give = jelly.shape();
+    const sx = (1 + (growX / width) * lift) * give.x;
+    const sy = (1 + (growY / height) * lift) * give.y;
+    const x = state.x + give.lean * (width + growX * lift);
     const transform = `translateX(${x}px) scale(${sx}, ${sy})`;
     lens.style.transform = tint.style.transform = transform;
     if (thumb) thumb.style.transform = transform;
@@ -163,7 +211,7 @@ function attach(
     // The tint's row of labels sits where the labels do, against the tint's
     // scale about its centre and its inset in its slot.
     row.style.transform = `scale(${1 / sx}, ${1 / sy}) translate(${-x + (sx - 1) * (inset + width / 2)}px, ${(sy - 1) * (inset + height / 2)}px)`;
-    if (!gesture && lift < 0.01) delete bar.dataset.refracting;
+    if (!gesture && !landing && lift < 0.01) delete bar.dataset.refracting;
     mark();
     if (lift > 0.01 !== lensing) {
       lensing = lift > 0.01;
@@ -184,24 +232,47 @@ function attach(
     backdrop?.update(under);
   };
 
+  // The slide, the lift and the jelly move on the same frames, and are painted once for all of them.
+  const draw = together(paint);
   const x = createSpring(0, REST[0], REST[1], (value) => {
     state.x = value;
-    paint();
+    if (landing) land();
+    draw();
   });
   const lift = createSpring(0, REST[2], REST[3], (value) => {
     state.lift = value;
-    paint();
+    draw();
   });
+  const jelly = createJelly(x.velocity, draw, segmented ? SEGMENT_GIVE : TAB_GIVE);
+  // Whether the lens moves for a press or a drag, or was just let go of.
+  let handled = false;
 
   const move = (target: number, lifted: boolean, instant = false) => {
-    const [slideStiffness, slideDamping, liftStiffness, liftDamping] = gesture ? DRAG : REST;
+    // Pressed, it slides to the tab as it would by itself. Dragged, it keeps up.
+    const [slideStiffness, slideDamping, liftStiffness, liftDamping] = gesture?.moved ? DRAG : REST;
     x.tune(slideStiffness, slideDamping);
     lift.tune(liftStiffness, liftDamping);
+    if (gesture) handled = true;
+    // Let go, it gives into its slot too. Moved by a key or the page, it doesn't.
+    if (instant) jelly.stop();
+    else if (handled) jelly.start();
+    if (!gesture) handled = false;
     x.set(target, instant);
     lift.set(lifted ? 1 : 0, instant);
   };
 
-  const settle = (instant = false) => {
+  // When the lens was last pressed, and what lands it once it has been lifted for long enough.
+  let pressed = -Infinity;
+  let timer = 0;
+  const landed = () => Math.abs(x.velocity()) <= SLOW && performance.now() - pressed >= LIFTED;
+  const land = () => {
+    if (!landing || !landed()) return;
+    landing = false;
+    delete bar.dataset.lifted;
+    lift.set(0);
+  };
+
+  const settle = (instant = false, chosen = true) => {
     // A new selection is marked before the next frame, so its label never
     // blinks out ahead of the selection.
     mark();
@@ -209,14 +280,29 @@ function attach(
     const show = active >= 0;
     if (show) delete bar.dataset.hidden;
     else bar.dataset.hidden = "";
-    if (show) move(active * slot, false, instant || !shown);
+    if (show) {
+      clearTimeout(timer);
+      // Called off, as when the page scrolls instead, it settles at once.
+      landing = chosen && (landing || handled) && !instant && shown && !prefersReducedMotion() && !landed();
+      if (landing) timer = window.setTimeout(land, Math.max(0, pressed + LIFTED - performance.now()));
+      bar.toggleAttribute("data-lifted", landing);
+      move(active * slot, landing, instant || !shown);
+    }
     shown = show;
   };
 
   // The pointer moves in the screen's pixels and the lens in the bar's own:
   // a zoomed or scaled bar's are larger or smaller.
-  const position = (event: PointerEvent) =>
-    clamp(gesture!.anchor + (event.clientX - gesture!.x) / gesture!.scale, 0, slot * (tabs.length - 1));
+  // A tab bar's lens goes past its end tabs until it's flush with the bar's
+  // own end, and a segmented control's by a little less the further it's taken.
+  const position = (event: PointerEvent) => {
+    const last = slot * (tabs.length - 1);
+    const at = gesture!.anchor + (event.clientX - gesture!.x) / gesture!.scale;
+    if (!segmented) return clamp(at, -padding, last + padding);
+    const within = clamp(at, 0, last);
+    const past = at - within;
+    return within + Math.sign(past) * FURTHEST * (1 - 1 / ((Math.abs(past) * BAND) / FURTHEST + 1));
+  };
 
   const light = (event: PointerEvent, box: DOMRect, scale: number) => {
     const x = (event.clientX - box.left) / scale;
@@ -224,16 +310,28 @@ function attach(
     lens.style.setProperty("--lg-x", `${clamp(((x - padding - inset - state.x) / width) * 100, 0, 100)}%`);
   };
 
+  // The segment pressed, which dims until it's let go of.
+  let dimmed: HTMLElement | null = null;
+  const dim = (tab: HTMLElement | null) => {
+    if (dimmed) delete dimmed.dataset.pressed;
+    dimmed = tab;
+    if (tab) tab.dataset.pressed = "";
+  };
+
   const release = () => {
     const old = gesture;
     gesture = null;
-    delete bar.dataset.lifted;
+    dim(null);
+    if (old?.carries) delete bar.dataset.lifted;
     delete lens.dataset.pressed;
+    swell?.release();
     if (old && bar.hasPointerCapture(old.id)) bar.releasePointerCapture(old.id);
     return old;
   };
 
   let suppressClick = false;
+  // Whether a press has just sent the lens to another segment, and it's yet to set off.
+  let sent = false;
 
   const fit = () => {
     measure();
@@ -251,32 +349,59 @@ function attach(
     settleFrame = 0;
     fit();
     const box = bar.getBoundingClientRect();
+    // A tab bar's lens goes to whichever tab is pressed, and can be dragged
+    // from there. A segmented control's is held by its own segment alone:
+    // another, pressed, is a button, and has the lens when it's let go of.
+    const index = tabs.indexOf(tab);
+    const carries = !segmented || index === active;
     gesture = {
       id: event.pointerId,
       x: event.clientX,
-      anchor: tabs.indexOf(tab) * slot,
+      y: event.clientY,
+      anchor: index * slot,
+      carries,
       moved: false,
       box,
       scale: bar.offsetWidth && box.width ? box.width / bar.offsetWidth : 1,
       at: performance.now(),
     };
     suppressClick = false;
+    if (!carries) return dim(tab);
+    landing = false;
     bar.dataset.lifted = "";
     bar.dataset.refracting = "";
     delete bar.dataset.hidden;
     lens.dataset.pressed = "";
     light(event, box, gesture.scale);
+    swell?.press();
+    // Pressed onto another tab from rest, a tab bar's lens is knocked by it. Already lifted, it's only sent on.
+    if (!segmented && shown && state.lift < 0.05 && !prefersReducedMotion()) jelly.knock(gesture.anchor - state.x);
+    pressed = gesture.at;
     move(gesture.anchor, true, !shown);
     shown = true;
   };
 
+  // Whether the pointer is still on the segment it pressed.
+  const on = (event: PointerEvent) => {
+    const { anchor, box, scale } = gesture!;
+    const along = (event.clientX - box.left) / scale - padding - anchor;
+    return along >= 0 && along <= slot && near(event, box);
+  };
+  const near = (event: PointerEvent, box: DOMRect) => event.clientY >= box.top - 24 && event.clientY <= box.bottom + 24;
+
   const onPointerMove = (event: PointerEvent) => {
     if (event.pointerId !== gesture?.id) return;
+    if (!gesture.carries) return dim(on(event) ? tabs[gesture.anchor / slot]! : null);
     if (!gesture.moved && Math.abs(event.clientX - gesture.x) > 6) {
       gesture.moved = true;
       bar.setPointerCapture(event.pointerId);
     }
-    if (gesture.moved) move(position(event), true);
+    if (gesture.moved) {
+      move(position(event), true);
+      const { x: from, y, box, scale } = gesture;
+      const past = Math.max(0, event.clientX - box.right) + Math.min(0, event.clientX - box.left);
+      swell?.pull((event.clientX - from) / scale, (event.clientY - y) / scale, past / scale);
+    }
     light(event, gesture.box, gesture.scale);
   };
 
@@ -285,12 +410,14 @@ function attach(
     // Touch implicitly captures the tab before a drag captures the bar. The
     // tab's bubbling capture-loss event is a handoff, not the end of the drag.
     if (event.type === "lostpointercapture" && event.target !== bar) return;
-    const index = Math.round(position(event) / slot);
-    const { moved, box } = release()!;
+    const { carries, moved, anchor, box } = gesture;
+    const index = carries ? clamp(Math.round(position(event) / slot), 0, tabs.length - 1) : Math.round(anchor / slot);
     // A drag selects wherever it leaves the lens, even released off the bar.
     // A tap only counts if it ends on the bar, as with a button.
-    const near = event.clientY >= box.top - 24 && event.clientY <= box.bottom + 24;
-    if (event.type === "pointerup" && (moved || near)) {
+    const chosen = event.type === "pointerup" && (moved || (carries ? near(event, box) : on(event)));
+    release();
+    if (chosen) {
+      sent = !carries;
       // Activate taps and drags at release, before settling. Waiting for the
       // browser's click briefly sends the lens back toward the old selection.
       suppressClick = true;
@@ -298,12 +425,14 @@ function attach(
       // its new value, or settle back if the consumer declines the change.
       settleFrame = requestAnimationFrame(() => {
         settleFrame = 0;
+        sent = false;
         settle();
       });
       tabs[index]?.click();
     } else {
-      suppressClick = moved;
-      settle();
+      // Slid off another segment, the click its release makes, if any, isn't for it.
+      suppressClick = moved || !carries;
+      settle(false, !carries);
     }
   };
 
@@ -348,6 +477,7 @@ function attach(
     cancelAnimationFrame(settleFrame);
     settleFrame = 0;
     release();
+    swell?.release(true);
     settle(true);
   };
   const onVisibilityChange = () => {
@@ -373,12 +503,19 @@ function attach(
   window.addEventListener("blur", reset);
   observer.observe(bar);
 
-  const ready = ahead ? rehearse(bar, options, bendsBackdrop, () => (gesture ? -1 : active)) : () => {};
+  const ready = ahead ? rehearse(bar, () => (gesture ? -1 : active)) : () => {};
 
   return {
     setActive(index) {
       cancelAnimationFrame(settleFrame);
       settleFrame = 0;
+      // It lifts for the way there, and lands as if it had been pressed.
+      if (sent && shown && index !== active && !prefersReducedMotion()) {
+        handled = true;
+        pressed = performance.now();
+        bar.dataset.refracting = "";
+      }
+      sent = false;
       active = index;
       settle();
     },
@@ -392,8 +529,11 @@ function attach(
     destroy() {
       ready();
       cancelAnimationFrame(settleFrame);
+      clearTimeout(timer);
+      swell?.stop();
       x.stop();
       lift.stop();
+      jelly.stop();
       refraction.destroy();
       backdrop?.destroy();
       observer.disconnect();
@@ -422,7 +562,7 @@ const STEPS = 20;
  * frame however long the frame takes, and is gone. Returns a function that
  * calls it off.
  */
-function rehearse(bar: HTMLElement, options: LensOptions, bendsBackdrop: boolean, selected: () => number): () => void {
+function rehearse(bar: HTMLElement, selected: () => number): () => void {
   let copy: HTMLElement | null = null;
   let instance: Controller | null = null;
   let unfit = () => {};
@@ -440,7 +580,7 @@ function rehearse(bar: HTMLElement, options: LensOptions, bendsBackdrop: boolean
     copy = understudy(bar);
     const part = (selector: string) => copy!.querySelector<HTMLElement>(selector);
     // The lens is fitted as the bar's is (see Segments), which React does there.
-    unfit = refractSelection(part(".lg-tab-lens")!, bendsBackdrop === false);
+    unfit = refractSelection(part(".lg-tab-lens")!);
     instance = attach(
       {
         bar: copy,
@@ -452,8 +592,6 @@ function rehearse(bar: HTMLElement, options: LensOptions, bendsBackdrop: boolean
         tint: part(".lg-tab-tint")!,
         row: part(".lg-tab-row")!,
       },
-      options,
-      bendsBackdrop,
       () => {},
       false,
     );
@@ -528,10 +666,10 @@ export const Segments: ForwardRefExoticComponent<SegmentsProps & RefAttributes<H
 
   useRefraction(glassRef);
   // Where the browser can, the lens bends what's behind it, the bar's glass
-  // and the page, as thick glass does at its rim: a tab bar's with its own
-  // lens (see attach), a segmented control's as before. The labels sit above
-  // it and it bends them on its own (see lens.ts), so they bend once.
-  useRefraction(lensRef, true, segmented);
+  // and the page, as thick glass does at its rim, with a lens of its own (see
+  // attach). The labels sit above it and it bends them on its own (see
+  // lens.ts), so they bend once.
+  useRefraction(lensRef, true);
 
   useEffect(() => {
     latest.current = { items, selected, setValue };
@@ -549,8 +687,6 @@ export const Segments: ForwardRefExoticComponent<SegmentsProps & RefAttributes<H
         tint: tintRef.current!,
         row: rowRef.current!,
       },
-      segmented ? SEGMENT_LENS : LENS,
-      !segmented,
       (index) => {
         const item = latest.current.items[index];
         if (item) latest.current.setValue(item.value);

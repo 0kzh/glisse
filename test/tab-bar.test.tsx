@@ -32,7 +32,7 @@ function touchTabs({ navigation = false, controlled = false } = {}) {
   return { bar, day, lens, pointer, onValueChange };
 }
 
-test("keeps dragging when touch capture transfers from the tab to the bar", () => {
+test("keeps dragging when touch capture transfers from the tab to the bar", async () => {
   const { bar, day, pointer, onValueChange } = touchTabs();
   fireEvent.pointerDown(day, pointer);
   fireEvent.pointerMove(day, { ...pointer, clientX: 80 });
@@ -45,7 +45,8 @@ test("keeps dragging when touch capture transfers from the tab to the bar", () =
   fireEvent.pointerUp(bar, { ...pointer, clientX: 234 });
   expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
   expect(screen.getByRole("tab", { name: "Month" }).getAttribute("aria-selected")).toBe("true");
-  expect(bar.hasAttribute("data-lifted")).toBe(false);
+  // It lands once it has been lifted for long enough to see.
+  await vi.waitFor(() => expect(bar.hasAttribute("data-lifted")).toBe(false));
 });
 
 test("activates only the destination link after a touch capture handoff", () => {
@@ -85,14 +86,15 @@ test("a zoomed bar's lens keeps under the pointer", () => {
   expect(onValueChange).toHaveBeenCalledExactlyOnceWith("week");
 });
 
-test("follows a mouse that leaves the bar before the drag starts", () => {
+test("follows a mouse that leaves the bar before the drag starts", async () => {
   const { bar, day, pointer, onValueChange } = touchTabs();
   const mouse = { ...pointer, pointerType: "mouse" };
   fireEvent.pointerDown(day, mouse);
   fireEvent.pointerMove(document.body, { ...mouse, clientX: 400, clientY: 320 });
   fireEvent.pointerUp(document.body, { ...mouse, clientX: 400, clientY: 320 });
   expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
-  expect(bar.hasAttribute("data-lifted")).toBe(false);
+  // It lands once it has been lifted for long enough to see.
+  await vi.waitFor(() => expect(bar.hasAttribute("data-lifted")).toBe(false));
 });
 
 test("keeps a held touch from scrolling the page, but lets a quick swipe scroll", () => {
@@ -227,8 +229,66 @@ test("over the selected tab, lifted or not, the selection draws its label alone"
   expect(bar.hasAttribute("data-away")).toBe(true);
   await arrive();
   expect(bar.hasAttribute("data-away")).toBe(false);
-  await frames(60);
-  expect(lens.style.transform).toBe("translateX(168px) scale(1, 1)");
+  // The drag's jelly is still to die down.
+  await vi.waitFor(() => expect(lens.style.transform).toBe("translateX(168px) scale(1, 1)"), { timeout: 3000 });
+});
+
+const place = (lens: HTMLElement) => parseFloat(lens.style.transform.slice("translateX(".length)) || 0;
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+test("however quick the tap, the lens stays lifted until it has slowed by its tab", async () => {
+  const { bar, lens, pointer } = touchTabs();
+  const month = screen.getByRole("tab", { name: "Month" });
+  const from = performance.now();
+  fireEvent.pointerDown(month, { ...pointer, clientX: 234 });
+  fireEvent.pointerUp(month, { ...pointer, clientX: 234 });
+  await frame();
+  await frame();
+  expect(place(lens)).toBeLessThan(160);
+  expect(bar.hasAttribute("data-lifted")).toBe(true);
+  expect(bar.hasAttribute("data-refracting")).toBe(true);
+  await vi.waitFor(() => expect(bar.hasAttribute("data-lifted")).toBe(false));
+  expect(performance.now() - from).toBeGreaterThanOrEqual(249);
+  expect(Math.abs(place(lens) - 168)).toBeLessThan(12);
+  await vi.waitFor(() => expect(lens.style.transform).toBe("translateX(168px) scale(1, 1)"), { timeout: 3000 });
+});
+
+test("moved by a key, the lens doesn't lift", () => {
+  const { bar, day } = touchTabs();
+  fireEvent.keyDown(day, { key: "End" });
+  expect(bar.hasAttribute("data-lifted")).toBe(false);
+});
+
+test("dragged past either end, the lens stops flush with the bar's own end, and picks the end tab", () => {
+  const { bar, day, lens, pointer, onValueChange } = touchTabs();
+  // At once, so where it's sent is where it is.
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  fireEvent.pointerDown(day, pointer);
+  fireEvent.pointerMove(bar, { ...pointer, clientX: 700 });
+  expect(place(lens)).toBe(172);
+  fireEvent.pointerMove(bar, { ...pointer, clientX: -500 });
+  expect(place(lens)).toBe(-4);
+  fireEvent.pointerMove(bar, { ...pointer, clientX: 700 });
+  fireEvent.pointerUp(bar, { ...pointer, clientX: 700 });
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith("month");
+});
+
+test("the whole bar grows under a press, leans after a drag on top of the page's own translate, and is let be again", async () => {
+  const { bar, day, pointer } = touchTabs();
+  bar.style.setProperty("translate", "-50% 10px");
+  vi.spyOn(bar, "offsetWidth", "get").mockReturnValue(260);
+  fireEvent.pointerDown(day, pointer);
+  fireEvent.pointerMove(bar, { ...pointer, clientX: 330 });
+  // 14.25px on its 260, stretched a little the way it's dragged and squashed across.
+  await vi.waitFor(() => {
+    const [x, y] = bar.style.scale.split(" ").map(Number) as [number, number];
+    expect(Math.sqrt(x * y)).toBeCloseTo(1 + 14.25 / 260, 2);
+    expect(x).toBeGreaterThan(y);
+  });
+  expect(bar.style.translate).toMatch(/^calc\(-50% \+ /);
+  fireEvent.pointerUp(bar, { ...pointer, clientX: 330 });
+  await vi.waitFor(() => expect(bar.style.translate).toBe("-50% 10px"), { timeout: 3000 });
+  expect(bar.style.scale).toBeFalsy();
 });
 
 test("marks a held lens on a light page, read afresh on each hold", () => {

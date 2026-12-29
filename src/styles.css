@@ -94,7 +94,7 @@
   --lg-tab-selection: transparent;
   --lg-tab-well: rgb(0 0 0 / 0.25);
   --lg-tab-vivid: #fff 18%;
-  --lg-lens: rgb(255 255 255 / 0.055);
+  --lg-lens: transparent;
   --lg-lens-drop: transparent;
   --lg-segment-track: transparent;
   --lg-segment-thumb: rgb(235 235 245 / 0.3);
@@ -148,7 +148,7 @@
     --lg-tab-selection: transparent;
     --lg-tab-well: rgb(0 0 0 / 0.25);
     --lg-tab-vivid: #fff 18%;
-    --lg-lens: rgb(255 255 255 / 0.055);
+    --lg-lens: transparent;
     --lg-lens-drop: transparent;
     --lg-segment-track: transparent;
     --lg-segment-thumb: rgb(235 235 245 / 0.3);
@@ -514,8 +514,14 @@
   --lg-tab-height: 32px;
   --lg-tab-inset: 4px;
   --lg-thumb-inset: 0px;
-  --lg-lens-grow-x: 27px;
-  --lg-lens-grow-y: 20px;
+  /* Lifted, it's 16px bigger each way, as iOS 26.1's is: it clears the bar by
+     4px above and below, whatever the tabs' size. */
+  --lg-lens-grow-x: 16px;
+  --lg-lens-grow-y: 16px;
+  /* How much further it may reach past itself as it gives (see jelly.ts). */
+  --lg-lens-give: 8px;
+  /* And how far past its end tabs a drag takes it: flush with the bar's end. */
+  --lg-lens-over: var(--lg-tab-inset);
   position: relative;
   display: inline-flex;
   padding: var(--lg-tab-inset);
@@ -577,8 +583,8 @@
    refracts them (see lens.ts): Safari paints none of a filter outside its
    element. The room hangs outside the bar and takes no clicks. */
 .lg-tab-labels {
-  --lg-room-x: calc(var(--lg-lens-grow-x) / 2 + 4px);
-  --lg-room-y: calc(var(--lg-lens-grow-y) / 2 + 4px);
+  --lg-room-x: calc(var(--lg-lens-grow-x) / 2 + 4px + var(--lg-lens-give, 0px) + var(--lg-lens-over, 0px));
+  --lg-room-y: calc(var(--lg-lens-grow-y) / 2 + 4px + var(--lg-lens-give, 0px));
   position: relative;
   z-index: 1;
   display: flex;
@@ -663,8 +669,6 @@
 .lg-tab-bar[data-icons] {
   --lg-tab-width: 72px;
   --lg-tab-height: 52px;
-  --lg-lens-grow-x: 24px;
-  --lg-lens-grow-y: 16px;
   --lg-tab-selected: color-mix(in srgb, var(--lg-fill), var(--lg-tab-vivid));
 }
 
@@ -824,19 +828,8 @@
   background-image: var(--lg-rim-bright, var(--lg-rim, none));
 }
 
-.lg-segmented[data-refracting][data-light] .lg-tab-lens.lg-glass,
-.lg-tab-bar[data-under][data-light] .lg-tab-lens.lg-glass {
+:is(.lg-tab-bar, .lg-segmented)[data-under] .lg-tab-lens.lg-glass {
   z-index: 0;
-}
-
-.lg-tab-bar[data-under][data-light] .lg-tab-lens.lg-glass {
-  -webkit-backdrop-filter: var(--lg-filter, none);
-  backdrop-filter: var(--lg-filter, none);
-}
-
-/* A segmented control's bend is one strength, so it's the rim that holds it:
-   it lifts and settles with the rim's light. */
-.lg-segmented[data-refracting][data-light] .lg-tab-rim {
   -webkit-backdrop-filter: var(--lg-filter, none);
   backdrop-filter: var(--lg-filter, none);
 }
@@ -876,6 +869,8 @@
   --lg-thumb-inset: 2px;
   --lg-lens-grow-x: 24px;
   --lg-lens-grow-y: 16px;
+  --lg-lens-give: 8px;
+  --lg-lens-over: 12px;
   --lg-tab-selected: var(--lg-segment-label);
   position: relative;
   display: inline-flex;
@@ -900,6 +895,19 @@
 .lg-segmented .lg-tab,
 .lg-segmented .lg-tab:hover {
   color: var(--lg-segment-label);
+}
+
+/* Pressed, a segment that isn't the selected one dims, as UIKit's does. */
+.lg-segmented .lg-tab-face > * {
+  transition: opacity 470ms cubic-bezier(0.25, 0.08, 0.26, 1);
+}
+
+.lg-segmented .lg-tab[data-pressed] > .lg-tab-face > * {
+  opacity: 0.2;
+}
+
+.lg-segmented .lg-tab[data-selected] > .lg-tab-face > * {
+  transition: none;
 }
 
 .lg-segmented :is(.lg-tab, .lg-tab-copy)[data-selected] {

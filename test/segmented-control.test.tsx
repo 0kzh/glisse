@@ -92,6 +92,62 @@ test("held, the thumb lifts with the lens, and the tint's labels stay in line th
   expect(thumb.style.transform).toBe("translateX(84px) scale(1, 1)");
 });
 
+test("pressed, another segment is a button: it dims, and has the lens only once it's let go of", async () => {
+  const onValueChange = vi.fn();
+  render(<SegmentedControl aria-label="Range" items={items} defaultValue="day" onValueChange={onValueChange} />);
+  const control = screen.getByRole("radiogroup");
+  const lens = control.querySelector<HTMLElement>(".lg-tab-lens")!;
+  const week = screen.getByRole("radio", { name: "Week" });
+  control.style.padding = "0px";
+  control.style.setProperty("--lg-thumb-inset", "2px");
+  vi.spyOn(lens, "offsetHeight", "get").mockReturnValue(28);
+  vi.spyOn(control, "clientWidth", "get").mockReturnValue(252);
+  vi.spyOn(control, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 252, 32));
+  const at = (clientX: number) => ({ pointerId: 3, pointerType: "touch", isPrimary: true, button: 0, clientX, clientY: 16 });
+
+  // Slid off it, it's let go of, and nothing is chosen.
+  fireEvent.pointerDown(week, at(126));
+  expect(week.hasAttribute("data-pressed")).toBe(true);
+  expect(control.hasAttribute("data-lifted")).toBe(false);
+  fireEvent.pointerMove(week, at(200));
+  expect(week.hasAttribute("data-pressed")).toBe(false);
+  fireEvent.pointerUp(week, at(200));
+  expect(onValueChange).not.toHaveBeenCalled();
+  expect(control.hasAttribute("data-lifted")).toBe(false);
+
+  // Let go of on it, it's chosen, and the lens lifts for the way there and lands.
+  fireEvent.pointerDown(week, at(126));
+  fireEvent.pointerUp(week, at(126));
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith("week");
+  expect(week.hasAttribute("data-pressed")).toBe(false);
+  expect(control.hasAttribute("data-lifted")).toBe(true);
+  await vi.waitFor(() => expect(control.hasAttribute("data-lifted")).toBe(false), { timeout: 3000 });
+});
+
+test("dragged past its end, the lens goes on by less and less, and never by 12px", () => {
+  render(<SegmentedControl aria-label="Range" items={items} defaultValue="day" />);
+  const control = screen.getByRole("radiogroup");
+  const lens = control.querySelector<HTMLElement>(".lg-tab-lens")!;
+  const day = screen.getByRole("radio", { name: "Day" });
+  control.style.padding = "0px";
+  vi.spyOn(lens, "offsetHeight", "get").mockReturnValue(28);
+  vi.spyOn(control, "clientWidth", "get").mockReturnValue(252);
+  vi.spyOn(control, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 252, 32));
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  const at = (clientX: number) => ({ pointerId: 3, pointerType: "touch", isPrimary: true, button: 0, clientX, clientY: 16 });
+  const x = () => Number(/translateX\((-?[\d.]+)px\)/.exec(lens.style.transform)![1]);
+
+  fireEvent.pointerDown(day, at(42));
+  // UIKit's own, 60.7pt and 66.7pt past the end.
+  fireEvent.pointerMove(day, at(42 - 60.7));
+  expect(x()).toBeCloseTo(-8.83, 1);
+  fireEvent.pointerMove(day, at(42 - 66.7));
+  expect(x()).toBeCloseTo(-9.04, 1);
+  fireEvent.pointerMove(day, at(42 - 5000));
+  expect(x()).toBeGreaterThan(-12);
+  fireEvent.pointerUp(day, at(42 - 5000));
+});
+
 test("hands its element to a ref", () => {
   const ref = createRef<HTMLDivElement>();
   render(<SegmentedControl ref={ref} items={[{ value: "a", label: "A" }]} defaultValue="a" />);

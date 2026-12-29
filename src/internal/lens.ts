@@ -74,7 +74,7 @@ export interface LensOptions {
    * (see `graph`), so its edges fringe as through glass.
    */
   ink?: boolean;
-  /** Softens what the rim bends, as iOS's tab bar lens does, by a Gaussian blur of this deviation in px. */
+  /** Softens what the rim bends, as iOS's tab bar lens does, by a Gaussian blur of this deviation in px. A lens of curves over what isn't ink blurs that before it's bent. */
   blur?: number;
   /**
    * Bends as light does through a rounded bezel `depth` wide, at most
@@ -84,6 +84,14 @@ export interface LensOptions {
    * share of the bezel's width, and `dome` and `splay` aren't used.
    */
   bezel?: boolean;
+  /**
+   * Bends as iOS's glass does, by curves laid over one another: each pulls
+   * straight in from the rim, `pull` at the very edge and nothing `depth` in,
+   * along a quarter circle, both as shares of the lens's shorter side. One
+   * that's negative pushes out. The strength is then twice what they come to
+   * at the edge, and `depth`, `dome` and `splay` aren't used.
+   */
+  curves?: readonly (readonly [pull: number, depth: number])[];
   /** The most `depth` comes to, in px, when it's a share of the lens. */
   maxDepth?: number;
   /**
@@ -273,6 +281,8 @@ const BEZEL = (() => {
   return samples.map((sample) => sample / most);
 })();
 
+const quarter = (t: number) => 1 - Math.sqrt((2 - t) * t);
+
 function bezel(t: number): number {
   const at = clamp(t, 0, 1) * (BEZEL.length - 1);
   const lower = Math.floor(at);
@@ -304,14 +314,22 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
   const exponent = shape.exponent ?? 2;
   const depth = depthOf(shape, options);
 
-  if (options.bezel) {
+  if (options.bezel || options.curves) {
+    const side = Math.min(shape.width, shape.height);
+    const curves = options.curves?.map(([by, deep]) => [by, deep * side] as const);
+    const edge = curves?.reduce((sum, [by]) => sum + by, 0) ?? 1;
+    // How far it bends this far in, as a share of what it does at the edge.
+    const bend = curves
+      ? (inside: number) => curves.reduce((sum, [by, deep]) => sum + (inside < deep ? by * quarter(inside / deep) : 0), 0) / edge
+      : (inside: number) => bezel(inside / depth);
+    const reach = curves ? Math.max(...curves.map(([, deep]) => deep)) : depth;
     // The way in from the rim, turned smoothly round each corner: that of a
     // rim whose corners are at least as round as the bezel is wide.
-    const round = clamp(Math.max(radius, depth), 0, Math.min(halfWidth, halfHeight));
+    const round = clamp(Math.max(radius, curves ? 0 : depth), 0, Math.min(halfWidth, halfHeight));
     return (x, y, pull) => {
       pull.edge = distance(x, y, halfWidth, halfHeight, radius, exponent);
       pull.x = pull.y = pull.amount = 0;
-      if (pull.edge >= 0 || depth <= 0 || -pull.edge >= depth) return;
+      if (pull.edge >= 0 || reach <= 0 || -pull.edge >= reach) return;
       const qx = Math.abs(x) - halfWidth + round;
       const qy = Math.abs(y) - halfHeight + round;
       if (qx > 0 && qy > 0) {
@@ -325,7 +343,12 @@ function puller(shape: Shape, options: LensOptions): (x: number, y: number, pull
         pull.y = (Math.sign(y) * towardsY) / length;
       } else if (qx > qy) pull.x = Math.sign(x);
       else pull.y = Math.sign(y);
-      pull.amount = bezel(-pull.edge / depth);
+      const amount = bend(-pull.edge);
+      if (amount < 0) {
+        pull.x = -pull.x;
+        pull.y = -pull.y;
+      }
+      pull.amount = Math.abs(amount);
     };
   }
 
@@ -520,15 +543,29 @@ function encode(key: string, draw: () => LensMap): Encoded | null {
 export const boxUnits = (): boolean =>
   /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(?:e|ium)\//.test(navigator.userAgent);
 
+// Chromium bends each point to one pixel, the nearest, so as a lens gives by a
+// fraction of a pixel a hard edge behind it, like its bar's, hops a whole one
+// and back, a colour at a time: it blinks. iOS blends the pixels either side,
+// which keeps an edge both sharp and still. So what's behind a lens of curves
+// is the average of this many samples, each from its own part of the pixel,
+// over a page blurred first by less than a pixel.
+const SAMPLES = 4;
+// The part of the pixel each is from, down it for each across it.
+const CORNERS = [1, 3, 0, 2];
+
 const CHANNELS = ["1 0 0 0 0  0 0 0 0 0  0 0 0 0 0", "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0", "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0"];
 
 /** One lens's part of a filter. */
 interface Part {
   /** Everything kept to the lens's box: its placed maps, and the passes that bend through them. */
   boxed: SVGElement[];
-  /** Each colour's pass across, then down. */
-  rays: [SVGElement, SVGElement][];
-  /** The blur over what the rim bends, if any, sized in place(). */
+  /** Each colour's pass across, then down: twice over where the bend is smoothed. */
+  rays: [SVGElement, SVGElement][][];
+  /** How much further than the bend each of a colour's rays goes, in half device pixels at the rim: nothing, for samples. */
+  taps: readonly number[];
+  /** What sets where in the pixel each sample is from, across then down, where there are several (see SAMPLES). */
+  shifts: [SVGElement, SVGElement][];
+  /** The blur over what the rim bends, or over the content before it's bent, if any, sized in place(). */
   soften?: SVGElement;
   /** Sets the light on the rim to this share of its strength, if the filter lights it. */
   light?: (share: number) => void;
@@ -607,6 +644,8 @@ interface Bend {
   shine: number;
   ink?: Ink;
   blur?: number;
+  /** Whether it blurs as much wherever it bends, to smooth what it bends, rather than most at the rim. */
+  evenly?: boolean;
 }
 
 // A filter that leaves the content as it is but for each lens's rim, where
@@ -633,7 +672,7 @@ function graph(lenses: Bend[], box: boolean, standIn: boolean): Graph {
   }
 
   const single = lenses.length === 1;
-  const parts = lenses.map(({ maps, shine, blur, ink }, k): Part => {
+  const parts = lenses.map(({ maps, shine, blur, evenly, ink }, k): Part => {
     // What's merged across lenses keeps a plain name when there's one lens.
     const merged = (name: string) => (single ? name : `${name}-${k}`);
     const image = (href: string, result: string) => svg("feImage", { href, preserveAspectRatio: "none", result });
@@ -646,54 +685,84 @@ function graph(lenses: Bend[], box: boolean, standIn: boolean): Graph {
     if (standIn) boxed.push(image(maps.shape, merged("shape")));
     filter.append(...boxed);
 
-    // Each pull, with an alpha of one half for the direction it doesn't pull in.
-    for (const pull of ["across", "down"]) {
-      const half = svg("feComponentTransfer", { in: `${pull}-grey-${k}`, result: `${pull}-pull-${k}` });
-      half.append(svg("feFuncA", { type: "linear", slope: 0, intercept: 0.5 }));
-      filter.append(
-        svg("feComposite", { in: `${pull}-${k}`, in2: `neutral-${k}`, operator: "over", result: `${pull}-grey-${k}` }),
-        half,
-      );
-    }
+    // What's behind a lens is sampled finely, and blurred before it's bent.
+    const behind = evenly && !ink;
+    const samples = behind && !box ? SAMPLES : 1;
+    // Each pull, with an alpha of one half for the direction it doesn't pull in, once for each sample.
+    const pulls = ["across", "down"].map((pull) => {
+      filter.append(svg("feComposite", { in: `${pull}-${k}`, in2: `neutral-${k}`, operator: "over", result: `${pull}-grey-${k}` }));
+      return Array.from({ length: samples }, (_, n) => {
+        const half = svg("feComponentTransfer", { in: `${pull}-grey-${k}`, result: `${pull}-pull-${k}${samples > 1 ? `-${n}` : ""}` });
+        const shift = svg("feFuncR", { type: "linear", slope: 1, intercept: 0 });
+        if (samples > 1) half.append(shift);
+        half.append(svg("feFuncA", { type: "linear", slope: 0, intercept: 0.5 }));
+        filter.append(half);
+        return shift;
+      });
+    });
+    const shifts = samples > 1 ? pulls[0]!.map((across, n): [SVGElement, SVGElement] => [across, pulls[1]![n]!]) : [];
     // Each colour's ray: the content displaced as far as that colour bends.
     // The first pass reads the whole content, so it's kept to the box
     // outright; what follows from it stays there.
-    const rays = CHANNELS.map((_, i): [SVGElement, SVGElement] => {
-      const across = svg("feDisplacementMap", {
-        in: "SourceGraphic",
-        in2: `across-pull-${k}`,
-        xChannelSelector: "R",
-        yChannelSelector: "A",
-        result: `across-${k}-${i}`,
+    // Chromium takes each point's content from the one pixel nearest, so a
+    // steep bend comes out in steps, and its lines hop a pixel at a time as
+    // the lens moves. A lens of curves is as steep as they come, so each of
+    // its rays through ink is the average of two a pixel apart, one either
+    // side of the bend (see place). It's only for screens with a pixel to a px, where the steps can be seen: it
+    // costs the GPU's process two fifths more. Safari would pay for it on
+    // the CPU, and has the drawn lens instead.
+    const taps = samples > 1 ? Array.from(shifts, () => 0) : !ink || !evenly || box || devicePixelRatio >= 1.5 ? [0] : [-1, 1];
+    let soften: SVGElement | undefined;
+    if (blur && behind) {
+      soften = svg("feGaussianBlur", { in: "SourceGraphic", result: `soft-${k}` });
+      filter.append(soften);
+    }
+    const rays = CHANNELS.map((_, i) => {
+      const passes = taps.map((_, n): [SVGElement, SVGElement] => {
+        const tap = taps.length > 1 ? `-${n}` : "";
+        const sample = samples > 1 ? tap : "";
+        const across = svg("feDisplacementMap", {
+          in: soften ? `soft-${k}` : "SourceGraphic",
+          in2: `across-pull-${k}${sample}`,
+          xChannelSelector: "R",
+          yChannelSelector: "A",
+          result: `across-${k}-${i}${tap}`,
+        });
+        const down = svg("feDisplacementMap", {
+          in: `across-${k}-${i}${tap}`,
+          in2: `down-pull-${k}${sample}`,
+          xChannelSelector: "A",
+          yChannelSelector: "R",
+          result: `ray-${k}-${i}${tap}`,
+        });
+        boxed.push(across);
+        filter.append(across, down);
+        return [across, down];
       });
-      const down = svg("feDisplacementMap", {
-        in: `across-${k}-${i}`,
-        in2: `down-pull-${k}`,
-        xChannelSelector: "A",
-        yChannelSelector: "R",
-        result: `ray-${k}-${i}`,
-      });
-      boxed.push(across);
-      filter.append(across, down);
-      return [across, down];
+      // Averaged one at a time, each weighed so that all count the same.
+      for (let n = 1; n < passes.length; n++) {
+        const before = n > 1 ? `ray-${k}-${i}-to-${n - 1}` : `ray-${k}-${i}-0`;
+        const result = n < passes.length - 1 ? `ray-${k}-${i}-to-${n}` : `ray-${k}-${i}`;
+        filter.append(sum(before, `ray-${k}-${i}-${n}`, n / (n + 1), 1 / (n + 1), result));
+      }
+      return passes;
     });
     filter.append(...(ink ? inked(k, ink) : spread(k)));
     // The blur, laid on as far as the rim bends: from the shape map's grey.
-    let soften: SVGElement | undefined;
-    if (blur) {
+    if (blur && !behind) {
       soften = svg("feGaussianBlur", { in: `bent-${k}`, result: `soft-${k}` });
       const weight = image(maps.shape, `weight-${k}`);
       boxed.push(weight);
       filter.append(
         weight,
-        svg("feColorMatrix", { in: `weight-${k}`, type: "matrix", values: "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0", result: `bends-${k}` }),
+        svg("feColorMatrix", { in: `weight-${k}`, type: "matrix", values: `0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${evenly ? 24 : 1} 0 0 0 0`, result: `bends-${k}` }),
         soften,
         svg("feComposite", { in: `soft-${k}`, in2: `bends-${k}`, operator: "in", result: `soft-in-${k}` }),
         svg("feComposite", { in: `bent-${k}`, in2: `bends-${k}`, operator: "out", result: `sharp-${k}` }),
         svg("feComposite", { in: `soft-in-${k}`, in2: `sharp-${k}`, operator: "arithmetic", k2: 1, k3: 1, result: `softened-${k}` }),
       );
     }
-    const bent = blur ? `softened-${k}` : `bent-${k}`;
+    const bent = blur && !behind ? `softened-${k}` : `bent-${k}`;
     // The light on the rim, from its grey: added as white, or on a light page
     // as shade multiplied in.
     let lit = bent;
@@ -716,7 +785,7 @@ function graph(lenses: Bend[], box: boolean, standIn: boolean): Graph {
     }
     // Where the map covers, the bent content, split by the map's own alpha.
     filter.append(svg("feComposite", { in: lit, in2: merged("raw"), operator: "in", result: merged("inside") }));
-    return { boxed, rays, soften, light };
+    return { boxed, rays, taps, shifts, soften, light };
   });
   if (!single) {
     for (const name of ["raw", "inside", ...(standIn ? ["shape"] : [])]) {
@@ -759,9 +828,24 @@ function place(graph: Graph, placed: Placed[], across: number, down: number, box
   placed.forEach((lens, k) => {
     const part = graph.parts[k]!;
     const spectrum = [1 + 0.2 * lens.dispersion, 1 + 0.1 * lens.dispersion, 1];
-    part.rays.forEach(([pullAcross, pullDown], i) => {
-      pullAcross.setAttribute("scale", String((box ? lens.reach / across : lens.reach) * spectrum[i]!));
-      pullDown.setAttribute("scale", String((box ? lens.reach / down : lens.reach) * spectrum[i]!));
+    // Two rays of a colour land a device pixel apart at the rim (a pull is
+    // at most half the scale), and nearer together where it bends less.
+    const apart = Math.min(1 / (devicePixelRatio || 1), lens.reach * 0.1);
+    // Samples taken around a point, and a blur, see a little past it: the bend
+    // stops short by that much, or the rim would show the nothing outside the lens.
+    const spare = part.shifts.length ? 0.75 / (devicePixelRatio || 1) + 3 * lens.blur : 0;
+    part.shifts.forEach((shifts, n, all) => {
+      [n, CORNERS[n]!].forEach((corner, axis) => {
+        const offset = ((corner + 0.5) / all.length - 0.5) / (devicePixelRatio || 1);
+        shifts[axis]!.setAttribute("intercept", String(lens.reach ? offset / lens.reach : 0));
+      });
+    });
+    part.rays.forEach((passes, i) => {
+      passes.forEach(([pullAcross, pullDown], n) => {
+        const reach = Math.max(0, lens.reach * spectrum[i]! + part.taps[n]! * apart - spare);
+        pullAcross.setAttribute("scale", String(box ? reach / across : reach));
+        pullDown.setAttribute("scale", String(box ? reach / down : reach));
+      });
     });
     // A blur of nothing is a tiny one: some browsers draw nothing at all for 0.
     const blur = Math.max(lens.blur, 0.01);
@@ -783,6 +867,7 @@ interface Fit {
   shine: number;
   ink?: Ink;
   blur: number;
+  evenly: boolean;
   /** How far the rim reaches, in px, for the glass at its own size. */
   reach: number;
   dispersion: number;
@@ -883,7 +968,7 @@ function fit(glass: HTMLElement, options: LensOptions, sized: HTMLElement = glas
   const blur = bends ? (options.blur ?? 0) : 0;
   // The page's shine is negative on a light page.
   const ink: Ink | undefined = options.ink ? (page < 0 ? "light" : "dark") : undefined;
-  return maps ? { maps, key: `${key}|${shine}|${ink}`, shine, ink, blur, reach, dispersion, width, height } : null;
+  return maps ? { maps, key: `${key}|${shine}|${ink}`, shine, ink, blur, evenly: !!options.curves, reach, dispersion, width, height } : null;
 }
 
 /** Glass that moves over content of its own. */
@@ -939,20 +1024,22 @@ function render(surface: Surface): void {
   const across = content.offsetWidth ?? (content.clientWidth || from.width);
   const down = content.offsetHeight ?? (content.clientHeight || from.height);
   const shown: Member[] = [];
+  const unitX = from.width / across || 1;
+  const unitY = from.height / down || 1;
   if (across && down) {
-    // Each lens's box in the content's own pixels, past any scale on either.
-    const unit = from.width / across || 1;
+    // Each lens's box in the content's own pixels, past any scale on either,
+    // which may not be the same both ways.
     for (const member of surface.members) {
       const at = member.glass.getBoundingClientRect();
       if (!member.fit || !at.width || !at.height) continue;
-      const width = at.width / unit;
-      const height = at.height / unit;
+      const width = at.width / unitX;
+      const height = at.height / unitY;
       // The glass may be scaled, as when it lifts: its reach is with it.
       const reach = member.fit.reach * (Math.min(width, height) / Math.min(member.fit.width, member.fit.height)) * member.amount;
       const { dispersion } = member.fit;
       const blur = member.fit.blur * member.amount;
       const light = member.options.lightLifts ? member.amount : 1;
-      member.placed = { x: (at.left - from.left) / unit, y: (at.top - from.top) / unit, width, height, reach, dispersion, blur, light };
+      member.placed = { x: (at.left - from.left) / unitX, y: (at.top - from.top) / unitY, width, height, reach, dispersion, blur, light };
       shown.push(member);
     }
   }
@@ -999,10 +1086,9 @@ function render(surface: Surface): void {
     // What's replaced keeps everything but the lens's shape.
     const { x, y, width, height } = member.placed!;
     const behind = member.replaces.getBoundingClientRect();
-    const unit = from.width / across || 1;
     mask(member.replaces, {
       image: `url("${member.fit!.maps.shape}"), linear-gradient(#000, #000)`,
-      position: `${x + (from.left - behind.left) / unit}px ${y + (from.top - behind.top) / unit}px, 0 0`,
+      position: `${x + (from.left - behind.left) / unitX}px ${y + (from.top - behind.top) / unitY}px, 0 0`,
       size: `${width}px ${height}px, 100% 100%`,
     });
   }
@@ -1323,7 +1409,7 @@ export function createBackdropLens(glass: HTMLElement, options: LensOptions): Ba
       if (!fitted) return;
       if (fitted.key !== key) {
         built?.filter.remove();
-        built = graph([{ maps: fitted.maps, shine: 0, blur: fitted.blur }], false, false);
+        built = graph([{ maps: fitted.maps, shine: 0, blur: fitted.blur, evenly: fitted.evenly }], false, false);
         container().append(built.filter);
         key = fitted.key;
       }

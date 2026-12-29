@@ -672,6 +672,8 @@ test("glass whose corners are a squircle's is fitted with a lens of its own", ()
 
 test("a segmented control's lifted lens is fitted for its corners' shape too", () => {
   browse(CHROME);
+  let drawn = 0;
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(() => `data:image/png;base64,${drawn++}`);
   const items = [
     { value: "day", label: "Day" },
     { value: "week", label: "Week" },
@@ -685,11 +687,17 @@ test("a segmented control's lifted lens is fitted for its corners' shape too", (
       </div>
     </div>,
   );
-  // The lens bends what's behind it through a filter drawn for its shape: one for round corners, another for a squircle's.
-  const [round, squircle] = [...container.querySelectorAll<HTMLElement>(".lg-tab-lens")].map((lens) => lens.style.getPropertyValue("--lg-filter"));
-  expect(round).toMatch(/^url\("#glisse-selection-/);
-  expect(squircle).toMatch(/^url\("#glisse-selection-/);
-  expect(squircle).not.toBe(round);
+  // Its rims, and once it's held its bend of what's behind it, are drawn for its shape: one for round corners, another for a squircle's.
+  const [round, squircle] = [...container.querySelectorAll<HTMLElement>(".lg-segmented")].map((control) => {
+    fireEvent.pointerDown(control.querySelector("[data-selected]")!, { pointerId: 1, isPrimary: true, button: 0, clientX: 10, clientY: 10 });
+    const lens = control.querySelector<HTMLElement>(".lg-tab-lens")!;
+    const id = /^url\("#([^"]+)"\)$/.exec(lens.style.getPropertyValue("--lg-filter"))![1]!;
+    return { rim: lens.style.getPropertyValue("--lg-rim"), map: document.getElementById(id)!.querySelector("feImage")!.getAttribute("href") };
+  });
+  expect(round!.rim).toMatch(/^url\("data:/);
+  expect(squircle!.rim).not.toBe(round!.rim);
+  expect(round!.map).toMatch(/^data:/);
+  expect(squircle!.map).not.toBe(round!.map);
 });
 
 test("lights a field's rim as macOS does: a line along the top and bottom edges with a glow inside it, and none at the ends", () => {
