@@ -539,6 +539,9 @@ function encode(key: string, draw: () => LensMap): Encoded | null {
   return result;
 }
 
+/** How far glass softens what's behind it unless `--lg-blur` says, in px, as iOS 26.1's bars do. styles.css has it too. */
+export const FROST = 2;
+
 /** WebKit needs filters in bounding-box units. */
 export const boxUnits = (): boolean =>
   /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(?:e|ium)\//.test(navigator.userAgent);

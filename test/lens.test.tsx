@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { Slider, Switch, TabBar } from "../src";
-import { createBackdropLens, createLens, distance, edgeOf, lensField, lensMap, outline, shapeOf } from "../src/internal/lens";
+import { createBackdropLens, createLens, distance, edgeOf, FROST, lensField, lensMap, outline, shapeOf } from "../src/internal/lens";
 
 const light = { angle: 45, glow: 0.4, spread: 0.5, glowPower: 1.5, edge: 0.5, edgeWidth: 2, edgePower: 1.5 };
 const options = { strength: 0.44, dispersion: 1, depth: 2, dome: 6, splay: 0.4 };
@@ -555,4 +555,12 @@ test("under a bar stretched more one way than the other, the lens is drawn at it
   lens.destroy();
   content.remove();
   glass.remove();
+});
+
+test("glass the browser frosts and glass that draws itself frost as much by default", async () => {
+  // @ts-expect-error Vite gives a file as text for ?raw, and has types for it that aren't loaded here.
+  const css: string = (await import("../src/styles.css?raw")).default;
+  const defaults = [...css.matchAll(/var\(--lg-blur, ([\d.]+)px\)/g)].map((match) => Number(match[1]));
+  expect(defaults.length).toBeGreaterThan(0);
+  expect(new Set(defaults)).toEqual(new Set([FROST]));
 });

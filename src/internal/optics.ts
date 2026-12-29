@@ -1,4 +1,4 @@
-import { depthOf, flat, mask, outline, shapeOf, tuning, whenIdle, type Lens, type LensOptions, type Shape } from "./lens";
+import { FROST, depthOf, flat, mask, outline, shapeOf, tuning, whenIdle, type Lens, type LensOptions, type Shape } from "./lens";
 
 // Glass over a picture, a video or a canvas draws all of itself. What's
 // behind it is already pixels, so it's made a texture straight from the
@@ -669,7 +669,7 @@ export function createOpticLens(glass: HTMLElement, media: Media | null, options
       bend = (tuned.reach / Math.max(depthOf(shape, options), 0.001)) * depth * 0.5;
       dispersion = tuned.dispersion;
       const frost = parseFloat(style.getPropertyValue("--lg-blur"));
-      blur = Number.isFinite(frost) ? frost : 3;
+      blur = Number.isFinite(frost) ? frost : FROST;
       ({ gain, saturation } = finishOf(style));
       const grown = parseFloat(style.getPropertyValue("--lg-glass-zoom"));
       zoom = Number.isFinite(grown) ? Math.max(0.25, Math.min(8, grown)) : 1;

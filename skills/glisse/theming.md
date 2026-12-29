@@ -21,7 +21,7 @@ In JSX, custom properties go in `style` with a cast:
 | Property | What it sets |
 | --- | --- |
 | `--lg-glass` | The glass's tint. |
-| `--lg-blur` | How far glass frosts its backdrop, in px. |
+| `--lg-blur` | How far glass frosts its backdrop, in px. 2 by default, as iOS's bars are. |
 | `--lg-glass-bend` | How far the rim bends, as a share of the bevel's width. Below 0 it bends the other way, squeezing the picture at the rim as a magnifying glass does. |
 | `--lg-glass-depth` | Over a picture, the bevel's width as a share of half the glass's shorter side. At 1 the glass is a dome: a lens. `Glass` only; the controls' lenses are tuned. |
 | `--lg-glass-dispersion` | How far the rim splits colours. 0 turns it off. |

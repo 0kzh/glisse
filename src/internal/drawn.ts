@@ -1,4 +1,4 @@
-import { boxUnits, lensField, shapeOf, tuning, type Lens, type LensOptions, type Shape } from "./lens";
+import { FROST, boxUnits, lensField, shapeOf, tuning, type Lens, type LensOptions, type Shape } from "./lens";
 import { finishOf } from "./optics";
 
 // WebKit (Safari, and every browser on iOS) can't filter a backdrop with a
@@ -825,7 +825,7 @@ export function createDrawnLens(glass: HTMLElement, content: HTMLElement, option
     if (!shape) return;
     ({ reach, dispersion } = tuning(style, shape, options));
     const frost = parseFloat(style.getPropertyValue("--lg-blur"));
-    blur = Number.isFinite(frost) ? frost : 3;
+    blur = Number.isFinite(frost) ? frost : FROST;
     const density = Math.min(devicePixelRatio || 1, 2);
     const key = [shape.width, shape.height, shape.radius, shape.exponent ?? 2, density, JSON.stringify(options)].join("|");
     if (key !== fieldKey) field = null;

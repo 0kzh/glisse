@@ -199,8 +199,8 @@
   background-image: var(--lg-rim, none);
   background-size: 100% 100%;
   --lg-finish: brightness(var(--lg-gain, 1)) saturate(var(--lg-saturate, 1.5));
-  -webkit-backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
-  backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
+  -webkit-backdrop-filter: blur(var(--lg-blur, 2px)) var(--lg-filter, var(--lg-finish));
+  backdrop-filter: blur(var(--lg-blur, 2px)) var(--lg-filter, var(--lg-finish));
   box-shadow:
     inset 0 0 0 0.5px var(--lg-edge),
     0 1px 3px var(--lg-drop);
@@ -3081,8 +3081,8 @@ button.lg-sheet-handle:focus-visible {
   background-color: var(--lg-sidebar-glass);
   background-image: var(--lg-rim, none);
   background-size: 100% 100%;
-  -webkit-backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
-  backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
+  -webkit-backdrop-filter: blur(var(--lg-blur, 2px)) var(--lg-filter, var(--lg-finish));
+  backdrop-filter: blur(var(--lg-blur, 2px)) var(--lg-filter, var(--lg-finish));
   pointer-events: none;
 }
 
