@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { Slider, Switch, TabBar } from "../src";
-import { createBackdropLens, createLens, distance, edgeOf, FROST, lensField, lensMap, outline, shapeOf } from "../src/internal/lens";
+import { createBackdropLens, createLens, distance, edgeOf, fringeAt, FROST, lensField, lensMap, outline, shapeOf } from "../src/internal/lens";
 
 const light = { angle: 45, glow: 0.4, spread: 0.5, glowPower: 1.5, edge: 0.5, edgeWidth: 2, edgePower: 1.5 };
 const options = { strength: 0.44, dispersion: 1, depth: 2, dome: 6, splay: 0.4 };
@@ -461,11 +461,11 @@ test("curves laid over one another pull in at the rim and push out further in", 
   expect(single.data[(13 * single.columns + 50) * 4 + 1]).toBe(0);
 });
 
-test("what's behind a lens of curves is sampled finely, so its edges stay sharp and don't blink as the lens gives", () => {
+test("what's behind a lens with a fringe is sampled finely, so its edges stay sharp and don't blink as the lens gives", () => {
   browse(CHROME);
   const glass = document.createElement("div");
   document.body.append(glass);
-  const lens = createBackdropLens(glass, { strength: 0.3, dispersion: 0.6, curves: [[0.25, 0.1]], depth: 0, dome: 0, splay: 1, blur: 0.28 });
+  const lens = createBackdropLens(glass, { strength: 0.3, dispersion: 1, fringe: [0.03, 0.2], curves: [[0.25, 0.1]], depth: 0, dome: 0, splay: 1, blur: 0.28 });
   lens.refit();
   lens.update(1);
   const id = glass.style.getPropertyValue("--lg-filter").match(/#([^"]+)/)![1]!;
@@ -475,13 +475,14 @@ test("what's behind a lens of curves is sampled finely, so its edges stay sharp 
   expect(blurs).toHaveLength(1);
   expect(blurs[0]!.getAttribute("in")).toBe("SourceGraphic");
   expect(Number(blurs[0]!.getAttribute("stdDeviation"))).toBeCloseTo(0.28);
-  // Each colour is four samples, each from its own part of the pixel both ways, and centred on it.
-  expect(filter.querySelectorAll("feDisplacementMap")).toHaveLength(3 * 4 * 2);
-  const shifts = [...filter.querySelectorAll("feFuncR")].map((shift) => Number(shift.getAttribute("intercept")));
-  for (const way of [shifts.slice(0, 4), shifts.slice(4)]) {
-    expect(new Set(way).size).toBe(4);
-    expect(way.reduce((a, b) => a + b)).toBeCloseTo(0);
-  }
+  // Seven rays, each straight from the blurred page: one from another would have Chromium draw the first again for each.
+  const passes = [...filter.querySelectorAll("feDisplacementMap")];
+  expect(passes).toHaveLength(7 * 2);
+  expect(passes.filter((pass) => pass.getAttribute("in") === blurs[0]!.getAttribute("result"))).toHaveLength(7);
+  // Of each colour they come to all of it, so a plain page keeps its colour.
+  const shares = [...filter.querySelectorAll("feColorMatrix")].map((matrix) => matrix.getAttribute("values")!.trim().split(/\s+/).map(Number));
+  expect(shares).toHaveLength(7);
+  for (const diagonal of [0, 6, 12]) expect(shares.reduce((all, values) => all + values[diagonal]!, 0)).toBeCloseTo(1);
   // Whatever a chain of filters names, something made.
   const made = new Set([...filter.children].map((part) => part.getAttribute("result")));
   for (const part of filter.querySelectorAll("[in], [in2]")) {
@@ -563,4 +564,45 @@ test("glass the browser frosts and glass that draws itself frost as much by defa
   const defaults = [...css.matchAll(/var\(--lg-blur, ([\d.]+)px\)/g)].map((match) => Number(match[1]));
   expect(defaults.length).toBeGreaterThan(0);
   expect(new Set(defaults)).toEqual(new Set([FROST]));
+});
+
+test("a fringe splits colours along the rim, as iOS's glass does", () => {
+  const shape = { width: 104, height: 44, radius: 22 };
+  const way = (x: number, y: number) => {
+    const [across, down] = fringeAt(x, y, shape, 44 / 5);
+    return (Math.atan2(down, across) * 180) / Math.PI;
+  };
+  // Left along the top, right along the bottom, and down the right side and up the left, turned by 15 degrees.
+  expect(Math.abs(way(0, -20))).toBeCloseTo(165);
+  expect(way(0, 20)).toBeCloseTo(15);
+  expect(way(50, 0)).toBeCloseTo(105);
+  expect(way(-50, 0)).toBeCloseTo(-75);
+  // All of it at the very edge, half of it halfway in, and none from a fifth of the lens in.
+  expect(Math.hypot(...fringeAt(0, -21.99, shape, 44 / 5))).toBeCloseTo(1, 2);
+  expect(Math.hypot(...fringeAt(0, -22 + 4.4, shape, 44 / 5))).toBeCloseTo(0.5);
+  expect(fringeAt(0, -22 + 9, shape, 44 / 5)).toEqual([0, 0]);
+});
+
+test("a fringe's rays go apart at the rim, are together in the middle, and none leaves the lens's box", () => {
+  const shape = { width: 60, height: 40, radius: 20 };
+  const fringed = { strength: 0.2, dispersion: 1, fringe: [0.03, 0.2] as const, curves: [[0.25, 0.1]] as const, depth: 0, dome: 0, splay: 1 };
+  const rays = { bend: 4, apart: 1.2, steps: [-3, 0, 3], from: [[0, 0], [0, 0], [0, 0]] as const, room: 1 };
+  const map = lensMap(shape, fringed, light, 1, rays);
+  const most = 4 + 3 * 1.2 + 1;
+  // Where a ray lands, in px from where it's seen.
+  const goes = (n: number, axis: 0 | 1, x: number, y: number) => ((map.rays![n]![axis][(y * map.columns + x) * 4]! / 255 - 0.5) * 2) * most;
+  expect(goes(2, 0, 30, 36)).toBeGreaterThan(1.5);
+  expect(goes(0, 0, 30, 36)).toBeLessThan(-1.5);
+  for (const n of [0, 1, 2]) expect(Math.abs(goes(n, 0, 30, 20))).toBeLessThan(0.05);
+  for (let y = 0; y < map.rows; y++) {
+    for (let x = 0; x < map.columns; x++) {
+      if (map.shape[(y * map.columns + x) * 4 + 3] !== 255) continue;
+      for (const n of [0, 1, 2]) {
+        expect(x + 0.5 + goes(n, 0, x, y)).toBeGreaterThan(0.4);
+        expect(x + 0.5 + goes(n, 0, x, y)).toBeLessThan(shape.width - 0.4);
+        expect(y + 0.5 + goes(n, 1, x, y)).toBeGreaterThan(0.4);
+        expect(y + 0.5 + goes(n, 1, x, y)).toBeLessThan(shape.height - 0.4);
+      }
+    }
+  }
 });

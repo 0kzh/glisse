@@ -105,6 +105,13 @@ const LENS: LensOptions = {
   lightLifts: true,
 };
 
+// How the lens splits the colours of what's behind it, along its rim. UIKit
+// has its split a nineteenth of the lens, and what comes out, worked out for
+// each pixel of it from stripes behind it, is red twice that from blue at the
+// rim, and nothing a fifth of the lens in. That's the seven colours 0.585 of
+// it apart.
+const FRINGE = [0.585 / 19, 1 / 5] as const;
+
 // What's behind the lens, the bar's glass and the page, it bends with two
 // curves at once, as iOS's does: pulled in 17.5pt over the outermost 7, and
 // pushed out 9pt over 36. Between them the page shows in a band inside its
@@ -113,7 +120,8 @@ const LENS: LensOptions = {
 // sharp as iOS's: an edge in that band is under a px wide.
 const BEHIND: LensOptions = {
   strength: (2 * (17.5 - 9)) / 70,
-  dispersion: 1.05,
+  dispersion: 1,
+  fringe: FRINGE,
   curves: [
     [17.5 / 70, 7 / 70],
     [-9 / 70, 36 / 70],
@@ -140,7 +148,6 @@ const SEGMENT_LENS: LensOptions = {
 const BEHIND_SEGMENT: LensOptions = {
   ...BEHIND,
   strength: (2 * (17.5 - 9)) / 44,
-  dispersion: 0.66,
   curves: [
     [17.5 / 44, 7 / 44],
     [-9 / 44, 36 / 44],
