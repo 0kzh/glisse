@@ -124,6 +124,24 @@ test("pressed, another segment is a button: it dims, and has the lens only once 
   await vi.waitFor(() => expect(control.hasAttribute("data-lifted")).toBe(false), { timeout: 3000 });
 });
 
+test("hears one finger at a time, as iOS's does", () => {
+  const onValueChange = vi.fn();
+  render(<SegmentedControl aria-label="Range" items={items} defaultValue="day" onValueChange={onValueChange} />);
+  const control = screen.getByRole("radiogroup");
+  control.style.padding = "0px";
+  vi.spyOn(control, "clientWidth", "get").mockReturnValue(252);
+  vi.spyOn(control, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 252, 32));
+  const [week, month] = ["Week", "Month"].map((name) => screen.getByRole("radio", { name }));
+  const at = (pointerId: number, clientX: number) => ({ pointerId, pointerType: "touch", isPrimary: pointerId === 1, button: 0, clientX, clientY: 16 });
+  fireEvent.pointerDown(week!, at(1, 126));
+  fireEvent.pointerDown(month!, at(2, 210));
+  expect(month!.hasAttribute("data-pressed")).toBe(false);
+  fireEvent.pointerUp(month!, at(2, 210));
+  expect(onValueChange).not.toHaveBeenCalled();
+  fireEvent.pointerUp(week!, at(1, 126));
+  expect(onValueChange).toHaveBeenCalledExactlyOnceWith("week");
+});
+
 test("dragged past its end, the lens goes on by less and less, and never by 12px", () => {
   render(<SegmentedControl aria-label="Range" items={items} defaultValue="day" />);
   const control = screen.getByRole("radiogroup");

@@ -325,6 +325,17 @@ function attach(
     if (tab) tab.dataset.pressed = "";
   };
 
+  // The fingers down on a tab bar besides the one that has its lens. Each is
+  // on a button of its own, as in iOS's: it dims its tab, and chooses it if
+  // it's let go of there. A segmented control hears one finger at a time.
+  const others = new Map<number, { index: number; box: DOMRect; scale: number }>();
+  const forget = (id: number) => {
+    const other = others.get(id);
+    if (other) delete tabs[other.index]?.dataset.pressed;
+    others.delete(id);
+  };
+  const forgetAll = () => [...others.keys()].forEach(forget);
+
   const release = () => {
     const old = gesture;
     gesture = null;
@@ -350,17 +361,28 @@ function attach(
 
   const onPointerDown = (event: PointerEvent) => {
     const tab = (event.target as Element).closest<HTMLElement>(".lg-tab");
-    if (!event.isPrimary || event.button !== 0 || gesture || !tab) return;
+    if (event.button !== 0 || !tab || (gesture && segmented)) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    cancelAnimationFrame(settleFrame);
-    settleFrame = 0;
-    fit();
+    // The first finger down is the only one, whatever became of the last ones.
+    if (event.isPrimary) forgetAll();
     const box = bar.getBoundingClientRect();
+    const scale = bar.offsetWidth && box.width ? box.width / bar.offsetWidth : 1;
     // A tab bar's lens goes to whichever tab is pressed, and can be dragged
     // from there. A segmented control's is held by its own segment alone:
     // another, pressed, is a button, and has the lens when it's let go of.
     const index = tabs.indexOf(tab);
     const carries = !segmented || index === active;
+    // A button hears the first finger on it.
+    if ([...others.values()].some((other) => other.index === index)) return;
+    if (gesture) {
+      if (gesture.anchor === index * slot) return;
+      others.set(event.pointerId, { index, box, scale });
+      tab.dataset.pressed = "";
+      return;
+    }
+    cancelAnimationFrame(settleFrame);
+    settleFrame = 0;
+    fit();
     gesture = {
       id: event.pointerId,
       x: event.clientX,
@@ -369,7 +391,7 @@ function attach(
       carries,
       moved: false,
       box,
-      scale: bar.offsetWidth && box.width ? box.width / bar.offsetWidth : 1,
+      scale,
       at: performance.now(),
     };
     suppressClick = false;
@@ -389,16 +411,17 @@ function attach(
   };
 
   // Whether the pointer is still on the segment it pressed.
-  const on = (event: PointerEvent) => {
-    const { anchor, box, scale } = gesture!;
+  const on = (event: PointerEvent, { anchor, box, scale }: { anchor: number; box: DOMRect; scale: number }) => {
     const along = (event.clientX - box.left) / scale - padding - anchor;
     return along >= 0 && along <= slot && near(event, box);
   };
   const near = (event: PointerEvent, box: DOMRect) => event.clientY >= box.top - 24 && event.clientY <= box.bottom + 24;
 
   const onPointerMove = (event: PointerEvent) => {
+    const other = others.get(event.pointerId);
+    if (other) return void tabs[other.index]?.toggleAttribute("data-pressed", on(event, { ...other, anchor: other.index * slot }));
     if (event.pointerId !== gesture?.id) return;
-    if (!gesture.carries) return dim(on(event) ? tabs[gesture.anchor / slot]! : null);
+    if (!gesture.carries) return dim(on(event, gesture) ? tabs[gesture.anchor / slot]! : null);
     if (!gesture.moved && Math.abs(event.clientX - gesture.x) > 6) {
       gesture.moved = true;
       bar.setPointerCapture(event.pointerId);
@@ -412,7 +435,31 @@ function attach(
     light(event, gesture.box, gesture.scale);
   };
 
+  const choose = (index: number) => {
+    // Activate taps and drags at release, before settling. Waiting for the
+    // browser's click briefly sends the lens back toward the old selection.
+    suppressClick = true;
+    // React may commit a controlled selection after the click handler. Use
+    // its new value, or settle back if the consumer declines the change.
+    cancelAnimationFrame(settleFrame);
+    settleFrame = requestAnimationFrame(() => {
+      settleFrame = 0;
+      sent = false;
+      settle();
+    });
+    tabs[index]?.click();
+  };
+
   const onPointerEnd = (event: PointerEvent) => {
+    const other = others.get(event.pointerId);
+    if (other) {
+      // The capture a touch gave its tab may go before the touch does.
+      if (event.type === "lostpointercapture") return;
+      forget(event.pointerId);
+      // The lens goes there too, unless another finger has it.
+      if (event.type === "pointerup" && on(event, { ...other, anchor: other.index * slot })) choose(other.index);
+      return;
+    }
     if (event.pointerId !== gesture?.id) return;
     // Touch implicitly captures the tab before a drag captures the bar. The
     // tab's bubbling capture-loss event is a handoff, not the end of the drag.
@@ -421,21 +468,11 @@ function attach(
     const index = carries ? clamp(Math.round(position(event) / slot), 0, tabs.length - 1) : Math.round(anchor / slot);
     // A drag selects wherever it leaves the lens, even released off the bar.
     // A tap only counts if it ends on the bar, as with a button.
-    const chosen = event.type === "pointerup" && (moved || (carries ? near(event, box) : on(event)));
+    const chosen = event.type === "pointerup" && (moved || (carries ? near(event, box) : on(event, gesture)));
     release();
     if (chosen) {
       sent = !carries;
-      // Activate taps and drags at release, before settling. Waiting for the
-      // browser's click briefly sends the lens back toward the old selection.
-      suppressClick = true;
-      // React may commit a controlled selection after the click handler. Use
-      // its new value, or settle back if the consumer declines the change.
-      settleFrame = requestAnimationFrame(() => {
-        settleFrame = 0;
-        sent = false;
-        settle();
-      });
-      tabs[index]?.click();
+      choose(index);
     } else {
       // Slid off another segment, the click its release makes, if any, isn't for it.
       suppressClick = moved || !carries;
@@ -483,6 +520,7 @@ function attach(
   const reset = () => {
     cancelAnimationFrame(settleFrame);
     settleFrame = 0;
+    forgetAll();
     release();
     swell?.release(true);
     settle(true);
@@ -535,6 +573,7 @@ function attach(
     },
     destroy() {
       ready();
+      forgetAll();
       cancelAnimationFrame(settleFrame);
       clearTimeout(timer);
       swell?.stop();

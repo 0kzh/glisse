@@ -128,6 +128,75 @@ test("ignores a tap released off the bar", () => {
   expect(bar.hasAttribute("data-lifted")).toBe(false);
 });
 
+/** A second finger, on the month tab, beside the first, which has the lens. */
+function twoFingers(options?: Parameters<typeof touchTabs>[0]) {
+  const touched = touchTabs(options);
+  const role = options?.navigation ? "link" : "tab";
+  const [week, month] = ["Week", "Month"].map((name) => screen.getByRole(role, { name }));
+  const first = { ...touched.pointer, clientX: 150 };
+  const second = { ...touched.pointer, pointerId: 8, isPrimary: false, clientX: 234 };
+  fireEvent.pointerDown(week!, first);
+  fireEvent.pointerDown(month!, second);
+  return { ...touched, week: week!, month: month!, first, second };
+}
+
+test.each([false, true])("taps that overlap each choose their tab as they end, as in iOS (navigation: %s)", (navigation) => {
+  const { week, month, first, second, onValueChange } = twoFingers({ navigation });
+  expect(month.hasAttribute("data-pressed")).toBe(true);
+  fireEvent.pointerUp(week, first);
+  expect(onValueChange.mock.calls).toEqual([["week"]]);
+  // The capture touch gives a tab may go before the touch does.
+  fireEvent.lostPointerCapture(month, second);
+  fireEvent.pointerUp(month, second);
+  expect(onValueChange.mock.calls).toEqual([["week"], ["month"]]);
+  expect(month.getAttribute(navigation ? "aria-current" : "aria-selected")).toBe(navigation ? "page" : "true");
+  expect(month.hasAttribute("data-pressed")).toBe(false);
+});
+
+test("a tap beside a held tab chooses its own, and leaves the lens with the finger that has it", async () => {
+  const { bar, lens, week, month, first, second, onValueChange } = twoFingers();
+  vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  fireEvent.pointerMove(week, { ...first, clientX: 151 });
+  fireEvent.pointerUp(month, second);
+  await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+  expect(onValueChange.mock.calls).toEqual([["month"]]);
+  expect(bar.hasAttribute("data-lifted")).toBe(true);
+  expect(lens.style.transform).not.toMatch(/^translateX\(168px\)/);
+  fireEvent.pointerUp(week, first);
+  expect(onValueChange.mock.calls).toEqual([["month"], ["week"]]);
+});
+
+test("two thumbs in turn choose every tab they tap", () => {
+  const { bar, pointer, onValueChange } = touchTabs();
+  const tabs = [...bar.querySelectorAll<HTMLElement>(".lg-tab")].slice(0, 3);
+  const finger = (id: number, tab: number) => ({ ...pointer, pointerId: id, isPrimary: id === 1, clientX: 66 + 84 * tab });
+  const taps = [1, 2, 0, 2, 1];
+  // Each lands before the last has lifted, so from the second on none is the browser's primary one.
+  taps.forEach((tab, n) => {
+    fireEvent.pointerDown(tabs[tab]!, finger(n + 1, tab));
+    if (n) fireEvent.pointerUp(tabs[taps[n - 1]!]!, finger(n, taps[n - 1]!));
+  });
+  fireEvent.pointerUp(tabs[1]!, finger(5, 1));
+  expect(onValueChange.mock.calls.flat()).toEqual(["week", "month", "day", "month", "week"]);
+});
+
+test("a second finger slid off its tab, called off, or on the tab already pressed chooses nothing", () => {
+  const { week, month, first, second, onValueChange } = twoFingers();
+  fireEvent.pointerMove(month, { ...second, clientX: 66 });
+  expect(month.hasAttribute("data-pressed")).toBe(false);
+  fireEvent.pointerMove(month, second);
+  expect(month.hasAttribute("data-pressed")).toBe(true);
+  fireEvent.pointerUp(month, { ...second, clientX: 66 });
+  fireEvent.pointerDown(month, second);
+  fireEvent.pointerCancel(month, second);
+  expect(month.hasAttribute("data-pressed")).toBe(false);
+  fireEvent.pointerDown(week, { ...second, clientX: 150 });
+  fireEvent.pointerUp(week, { ...second, clientX: 150 });
+  expect(onValueChange).not.toHaveBeenCalled();
+  fireEvent.pointerUp(week, first);
+  expect(onValueChange.mock.calls).toEqual([["week"]]);
+});
+
 test.each(["pointerCancel", "lostPointerCapture"] as const)("cancels a drag on %s from the bar", (event) => {
   const { bar, day, pointer, onValueChange } = touchTabs();
   fireEvent.pointerDown(day, pointer);

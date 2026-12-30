@@ -897,12 +897,13 @@
   color: var(--lg-segment-label);
 }
 
-/* Pressed, a segment that isn't the selected one dims, as UIKit's does. */
+/* Pressed, a segment that isn't the selected one dims, as UIKit's does. So
+   does a tab pressed while another finger has the lens, but all at once. */
 .lg-segmented .lg-tab-face > * {
   transition: opacity 470ms cubic-bezier(0.25, 0.08, 0.26, 1);
 }
 
-.lg-segmented .lg-tab[data-pressed] > .lg-tab-face > * {
+:is(.lg-tab-bar, .lg-segmented) .lg-tab[data-pressed] > .lg-tab-face > * {
   opacity: 0.2;
 }
 
