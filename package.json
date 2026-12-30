@@ -1,6 +1,6 @@
 {
   "name": "glisse",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "A faithful implementation of Apple's Liquid Glass for the web.",
   "keywords": [
     "react",
