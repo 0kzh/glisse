@@ -31,13 +31,11 @@ test("keeps a touch on the thumb from scrolling the page", () => {
   expect(css).toMatch(/\.lg-slider input::-webkit-slider-thumb\s*\{[^}]*touch-action:\s*none/);
 });
 
-test("places the thumb from the right in a right-to-left page, where the input and the fill run from the right", () => {
+test("places the thumb from the inline start, as the fill is, so a right-to-left page has both run from the right", () => {
   const css = document.querySelector("style#glisse-styles")!.textContent!;
-  const thumb = /\.lg-slider:dir\(rtl\) \.lg-slider-thumb\s*\{([^}]*)\}/.exec(css)![1];
-  expect(thumb).toMatch(/left:\s*auto/);
-  expect(thumb).toMatch(/right:\s*calc\(\(100% - 36px\) \* var\(--lg-progress\) - 12px\)/);
-  // Without :dir(), the dir attribute stands in for it.
-  expect(css).toMatch(/@supports not selector\(:dir\(rtl\)\)\s*\{\s*\.lg-slider:is\(\[dir="rtl"\], \[dir="rtl"\] \*\) \.lg-slider-thumb/);
+  const thumb = /\.lg-slider-thumb\s*\{([^}]*--lg-progress[^}]*)\}/.exec(css)![1];
+  expect(thumb).toMatch(/inset-inline-start:\s*calc\(\(100% - 36px\) \* var\(--lg-progress\) - 12px\)/);
+  expect(thumb).not.toMatch(/(^|[\s;])(left|right):/);
 });
 
 test("its first lift is drawn ahead on a copy, out of sight and out of reach, and the slider is left alone", async () => {
