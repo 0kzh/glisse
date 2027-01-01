@@ -1310,9 +1310,11 @@
   );
 }
 
+/* Placed from the inline start, as the fill is, since a range input runs from
+   the right in a right-to-left page. */
 .lg-slider-thumb {
   top: 0;
-  left: calc((100% - 36px) * var(--lg-progress) - 12px);
+  inset-inline-start: calc((100% - 36px) * var(--lg-progress) - 12px);
   width: 60px;
   height: 40px;
   scale: 0.6;
