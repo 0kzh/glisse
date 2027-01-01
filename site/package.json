@@ -21,6 +21,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "lightningcss": "^1.33.0",
     "typescript": "^5.9.3",
+    "vibegarden": "^0.6.23",
     "vite": "^8.3.8"
   }
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite";
+import vibegarden from "vibegarden/vite";
 
 const library = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
@@ -36,6 +37,7 @@ import.meta.hot?.accept("./styles.css?inline", (styles) => {
         if (!kept) this.error("The library's styles are missing from the build.");
       },
     },
+    vibegarden(),
   ],
   resolve: {
     alias: { glisse: library },
